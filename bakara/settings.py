@@ -29,9 +29,13 @@ SECRET_KEY = 'django-insecure-@g)nft5mun!)t-16u5^=08#pr0hx^-wr!tpy-p67z9&lvf3r&(
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = ["localhost", "127.0.0.1",
+# 10.0.2.2 = alamat host dari dalam emulator Android (dipakai aplikasi mobile).
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", "10.0.2.2",
                  "darrel-rifathir-bakara.pws.cs.ui.ac.id"]
 CSRF_TRUSTED_ORIGINS = ["https://darrel-rifathir-bakara.pws.cs.ui.ac.id"]
+if DEBUG:
+    # Flutter web (Chrome) dijalankan dengan `flutter run -d chrome --web-port 5000`.
+    CSRF_TRUSTED_ORIGINS += ["http://localhost:5000", "http://127.0.0.1:5000"]
 PRODUCTION = os.getenv('PRODUCTION', 'False').lower() == 'true'
 
 
@@ -51,9 +55,12 @@ INSTALLED_APPS = [
     'transaksi',
     'review',
     'rest_framework',
+    'corsheaders',
 ]
 
 MIDDLEWARE = [
+    # Harus di atas CommonMiddleware agar header CORS ikut terpasang.
+    'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -65,6 +72,14 @@ MIDDLEWARE = [
 ]
 
 ROOT_URLCONF = 'bakara.urls'
+
+# CORS untuk aplikasi Flutter (bakara_mobile). Hanya dibutuhkan saat dijalankan
+# di browser (Flutter web); emulator Android/iOS tidak terkena aturan CORS.
+CORS_URLS_REGEX = r'^/(api/v1|media)/.*$'
+CORS_ALLOWED_ORIGINS = ["https://darrel-rifathir-bakara.pws.cs.ui.ac.id"]
+if DEBUG:
+    CORS_ALLOWED_ORIGIN_REGEXES = [r"^http://(localhost|127\.0\.0\.1)(:\d+)?$"]
+CORS_ALLOW_CREDENTIALS = True
 
 TEMPLATES = [
     {

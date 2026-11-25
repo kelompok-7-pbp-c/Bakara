@@ -186,3 +186,26 @@ class AuthenticationAPITests(APITestCase):
         self.assertEqual(client.patch(self.profile_url, self.profile_data, format='json', HTTP_X_CSRFTOKEN=token).status_code, 200)
         self.assertEqual(client.post(self.logout_url).status_code, 403)
         self.assertEqual(client.post(self.logout_url, HTTP_X_CSRFTOKEN=token).status_code, 200)
+
+    def test_mobile_client_flow_from_android_emulator(self):
+        # Meniru BakaraRequest di bakara_mobile: body form-encoded, cookie sesi,
+        # header X-CSRFToken, dan Origin = base URL emulator (10.0.2.2).
+        client = APIClient(enforce_csrf_checks=True)
+        mobile = {'HTTP_HOST': '10.0.2.2:8000', 'HTTP_ORIGIN': 'http://10.0.2.2:8000'}
+        token = client.get(reverse('authentication_api:api_csrf'), **mobile).data['csrfToken']
+        credentials = {'username': self.user.username, 'password': PASSWORD}
+        response = client.post(self.login_url, credentials, HTTP_X_CSRFTOKEN=token, **mobile)
+        self.assertEqual(response.status_code, 200)
+        token = response.data['csrfToken']
+        self.assertEqual(client.get(self.profile_url, **mobile).status_code, 200)
+        self.assertEqual(client.post(self.logout_url, HTTP_X_CSRFTOKEN=token, **mobile).status_code, 200)
+
+    def test_cors_preflight_allows_flutter_web_with_credentials(self):
+        response = self.client.options(
+            self.login_url, HTTP_ORIGIN='http://localhost:5000',
+            HTTP_ACCESS_CONTROL_REQUEST_METHOD='POST',
+            HTTP_ACCESS_CONTROL_REQUEST_HEADERS='x-csrftoken, content-type',
+        )
+        self.assertEqual(response['Access-Control-Allow-Origin'], 'http://localhost:5000')
+        self.assertEqual(response['Access-Control-Allow-Credentials'], 'true')
+        self.assertIn('x-csrftoken', response['Access-Control-Allow-Headers'])
