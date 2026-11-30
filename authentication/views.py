@@ -1,3 +1,4 @@
+from urllib.parse import urlencode
 from xml.etree.ElementTree import ParseError
 
 import requests
@@ -27,9 +28,12 @@ def _safe_next_url(request):
     return None
 
 
-def _build_sso_client(request):
+def _build_sso_client(request, query=None):
     scheme = 'https' if request.is_secure() or settings.SSO_UI_FORCE_SERVICE_HTTPS else 'http'
     service_url = f'{scheme}://{request.get_host()}{request.path}'
+    if query:
+        # Dipakai SSO mobile: parameter ikut di service URL agar kembali bersama ticket.
+        service_url = f'{service_url}?{urlencode(query)}'
     session = requests.Session()
     # SSO UI menolak User-Agent bawaan python-requests; wajib dioverride.
     session.headers['User-Agent'] = 'Bakara/1.0'
@@ -78,6 +82,17 @@ def _prefill_profile_from_sso(user, attributes):
     if changed:
         profile.save()
 
+
+
+def sso_welcome_message(user):
+    """Pesan setelah login SSO; dipakai juga oleh API SSO mobile."""
+    profile = getattr(user, 'profile', None)
+    if profile and not profile.whatsapp:
+        return messages.WARNING, (
+            f'Selamat datang, {user.username}! Harap lengkapi nomor WhatsApp kamu '
+            'di menu Profil agar dapat dihubungi saat transaksi.'
+        )
+    return messages.SUCCESS, f'Selamat datang, {user.username}!'
 
 
 def register(request):
@@ -141,14 +156,8 @@ def login_sso(request):
     _prefill_profile_from_sso(user, attributes or {})
     login(request, user, backend='django.contrib.auth.backends.ModelBackend')
 
-    profile = getattr(user, 'profile', None)
-    if profile and not profile.whatsapp:
-        messages.warning(
-            request,
-            f'Selamat datang, {user.username}! Harap lengkapi nomor WhatsApp kamu di menu Profil agar dapat dihubungi saat transaksi.'
-        )
-    else:
-        messages.success(request, f'Selamat datang, {user.username}!')
+    level, text = sso_welcome_message(user)
+    messages.add_message(request, level, text)
 
     return redirect(request.session.pop('sso_next', None) or 'main:show_beranda')
 

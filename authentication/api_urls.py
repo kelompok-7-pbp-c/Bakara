@@ -10,4 +10,6 @@ urlpatterns = [
     path('auth/register/', api_views.api_register, name='api_register'),
     path('auth/logout/', api_views.api_logout, name='api_logout'),
     path('auth/profile/', api_views.api_profile, name='api_profile'),
+    path('auth/sso/login/', api_views.api_sso_login, name='api_sso_login'),
+    path('auth/sso/exchange/', api_views.api_sso_exchange, name='api_sso_exchange'),
 ]

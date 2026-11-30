@@ -1,5 +1,7 @@
 import tempfile
 from io import BytesIO
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -202,10 +204,123 @@ class AuthenticationAPITests(APITestCase):
 
     def test_cors_preflight_allows_flutter_web_with_credentials(self):
         response = self.client.options(
-            self.login_url, HTTP_ORIGIN='http://localhost:5000',
+            self.login_url, HTTP_ORIGIN='http://localhost:5050',
             HTTP_ACCESS_CONTROL_REQUEST_METHOD='POST',
             HTTP_ACCESS_CONTROL_REQUEST_HEADERS='x-csrftoken, content-type',
         )
-        self.assertEqual(response['Access-Control-Allow-Origin'], 'http://localhost:5000')
+        self.assertEqual(response['Access-Control-Allow-Origin'], 'http://localhost:5050')
         self.assertEqual(response['Access-Control-Allow-Credentials'], 'true')
         self.assertIn('x-csrftoken', response['Access-Control-Allow-Headers'])
+
+
+@patch('authentication.views.CASClient')
+class MobileSsoAPITests(APITestCase):
+    verifier = 'v' * 43
+    challenge = None  # diisi di setUp
+    app_redirect = 'bakara://sso'
+
+    def setUp(self):
+        from authentication.api_views import _pkce_challenge
+        self.challenge = _pkce_challenge(self.verifier)
+        self.login_url = reverse('authentication_api:api_sso_login')
+        self.exchange_url = reverse('authentication_api:api_sso_exchange')
+        self.profile_url = reverse('authentication_api:api_profile')
+
+    def _start(self, cas_client, ticket=None, redirect_uri=None, challenge=None):
+        params = {'redirect_uri': redirect_uri or self.app_redirect,
+                  'code_challenge': challenge or self.challenge}
+        if ticket:
+            params['ticket'] = ticket
+        return self.client.get(self.login_url, params)
+
+    def _code_from(self, response):
+        self.assertEqual(response.status_code, 302)
+        query = parse_qs(urlsplit(response['Location']).query)
+        return query.get('code', [None])[0], query
+
+    def test_menolak_redirect_dan_challenge_tidak_valid(self, cas_client):
+        for redirect_uri, challenge in (
+            ('https://jahat.example/auth.html', self.challenge),
+            ('javascript:alert(1)', self.challenge),
+            ('http://localhost:5050/lain.html', self.challenge),
+            (self.app_redirect, 'pendek'),
+        ):
+            with self.subTest(redirect_uri=redirect_uri):
+                response = self.client.get(self.login_url, {
+                    'redirect_uri': redirect_uri, 'code_challenge': challenge})
+                self.assertEqual(response.status_code, 400)
+        cas_client.assert_not_called()
+
+    def test_tanpa_ticket_diarahkan_ke_sso_ui_dengan_service_berisi_parameter(self, cas_client):
+        cas_client.return_value.get_login_url.return_value = 'https://sso.ui.ac.id/cas2/login?service=x'
+        response = self._start(cas_client)
+        self.assertRedirects(response, 'https://sso.ui.ac.id/cas2/login?service=x',
+                             fetch_redirect_response=False)
+        service_url = cas_client.call_args.kwargs['service_url']
+        self.assertIn('redirect_uri=bakara%3A%2F%2Fsso', service_url)
+        self.assertIn(f'code_challenge={self.challenge}', service_url)
+
+    def test_alur_lengkap_kode_sekali_pakai_dan_pkce(self, cas_client):
+        cas_client.return_value.verify_ticket.return_value = (
+            'budi', {'nama': 'Budi Santoso', 'npm': '2306123456'}, None)
+        code, _ = self._code_from(self._start(cas_client, ticket='ST-1'))
+        self.assertTrue(code)
+        # Belum ada sesi di browser: login baru terjadi saat kode ditukar.
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+        client = APIClient(enforce_csrf_checks=True)
+        token = client.get(reverse('authentication_api:api_csrf')).data['csrfToken']
+        wrong = client.post(self.exchange_url, {'code': code, 'code_verifier': 'x' * 43},
+                            HTTP_X_CSRFTOKEN=token)
+        self.assertEqual(wrong.status_code, 400)
+        self.assertEqual(wrong.data['message'], 'Login SSO UI gagal. Silakan coba lagi.')
+
+        response = client.post(self.exchange_url, {'code': code, 'code_verifier': self.verifier},
+                               HTTP_X_CSRFTOKEN=token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['user']['username'], 'budi')
+        self.assertEqual(response.data['profile']['full_name'], 'Budi Santoso')
+        self.assertEqual(response.data['profile']['angkatan'], 2023)
+        self.assertEqual(response.data['level'], 'warning')
+        self.assertIn('WhatsApp', response.data['message'])
+        self.assertEqual(client.get(self.profile_url).status_code, 200)
+
+        reuse = APIClient().post(self.exchange_url, {'code': code, 'code_verifier': self.verifier})
+        self.assertEqual(reuse.status_code, 400)
+
+    def test_user_dengan_whatsapp_mendapat_pesan_sukses(self, cas_client):
+        user = User.objects.create_user('budi', 'budi@ui.ac.id', PASSWORD)
+        Profile.objects.filter(user=user).update(whatsapp='081234567890')
+        cas_client.return_value.verify_ticket.return_value = ('budi', {}, None)
+        code, _ = self._code_from(self._start(cas_client, ticket='ST-1'))
+        response = self.client.post(self.exchange_url, {'code': code, 'code_verifier': self.verifier})
+        self.assertEqual(response.data['level'], 'success')
+        self.assertEqual(response.data['message'], 'Selamat datang, budi!')
+
+    def test_ticket_tidak_valid_kembali_dengan_error(self, cas_client):
+        cas_client.return_value.verify_ticket.return_value = (None, None, None)
+        code, query = self._code_from(self._start(cas_client, ticket='ST-x'))
+        self.assertIsNone(code)
+        self.assertEqual(query['error'], ['sso_failed'])
+
+    def test_flutter_web_callback_dan_kode_kedaluwarsa(self, cas_client):
+        cas_client.return_value.verify_ticket.return_value = ('budi', {}, None)
+        response = self._start(cas_client, ticket='ST-1',
+                               redirect_uri='http://localhost:5050/auth.html')
+        self.assertTrue(response['Location'].startswith('http://localhost:5050/auth.html?code='))
+        code, _ = self._code_from(response)
+        with patch('authentication.api_views.SSO_CODE_MAX_AGE', -1):
+            expired = self.client.post(self.exchange_url, {'code': code, 'code_verifier': self.verifier})
+        self.assertEqual(expired.status_code, 400)
+        for bad in ('', 'bukan-kode', code + 'x'):
+            self.assertEqual(self.client.post(self.exchange_url, {
+                'code': bad, 'code_verifier': self.verifier}).status_code, 400)
+
+    def test_pesan_login_sama_dengan_web(self, cas_client):
+        User.objects.create_user('kesya_ui', 'kesya@ui.ac.id', PASSWORD)
+        url = reverse('authentication_api:api_login')
+        bad = self.client.post(url, {'username': 'kesya_ui', 'password': 'salah'})
+        self.assertEqual(bad.data['message'], 'Please enter a correct username and password. '
+                                              'Note that both fields may be case-sensitive.')
+        ok = self.client.post(url, {'username': 'kesya@ui.ac.id', 'password': PASSWORD})
+        self.assertEqual(ok.data['message'], 'Selamat datang kembali, kesya_ui!')

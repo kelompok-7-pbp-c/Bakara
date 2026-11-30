@@ -34,8 +34,8 @@ ALLOWED_HOSTS = ["localhost", "127.0.0.1", "10.0.2.2",
                  "darrel-rifathir-bakara.pws.cs.ui.ac.id"]
 CSRF_TRUSTED_ORIGINS = ["https://darrel-rifathir-bakara.pws.cs.ui.ac.id"]
 if DEBUG:
-    # Flutter web (Chrome) dijalankan dengan `flutter run -d chrome --web-port 5000`.
-    CSRF_TRUSTED_ORIGINS += ["http://localhost:5000", "http://127.0.0.1:5000"]
+    # Flutter web (Chrome) dijalankan dengan `flutter run -d chrome --web-port 5050` (port 5000 dipakai AirPlay di macOS).
+    CSRF_TRUSTED_ORIGINS += ["http://localhost:5050", "http://127.0.0.1:5050"]
 PRODUCTION = os.getenv('PRODUCTION', 'False').lower() == 'true'
 
 
@@ -182,3 +182,5 @@ LOGIN_URL = '/auth/login/'
 # SSO UI (CAS)
 SSO_UI_URL = 'https://sso.ui.ac.id/cas2/'
 SSO_UI_FORCE_SERVICE_HTTPS = PRODUCTION
+# Skema deep link aplikasi mobile untuk kembali dari SSO UI (bakara://sso).
+MOBILE_SSO_APP_SCHEME = 'bakara'

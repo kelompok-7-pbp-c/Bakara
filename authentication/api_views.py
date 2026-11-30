@@ -1,6 +1,20 @@
+import base64
+import hashlib
+import re
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from xml.etree.ElementTree import ParseError
+
+import requests
+from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth.forms import AuthenticationForm
+from django.core import signing
+from django.http import HttpResponseBadRequest, HttpResponseRedirect
 from django.middleware.csrf import get_token
+from django.utils.crypto import constant_time_compare
 from django.views.decorators.csrf import csrf_protect
+from django.views.decorators.http import require_GET
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import (
     api_view, authentication_classes, parser_classes, permission_classes,
@@ -11,6 +25,17 @@ from rest_framework.response import Response
 
 from .models import Profile, User
 from .serializers import LoginSerializer, ProfileSerializer, RegisterSerializer, UserSummarySerializer
+from .views import _build_sso_client, _get_or_create_sso_user, _prefill_profile_from_sso, sso_welcome_message
+
+
+def _login_payload(request, user, message, level='success'):
+    profile, _ = Profile.objects.get_or_create(user=user)
+    return {
+        'status': True, 'message': message, 'level': level,
+        'user': UserSummarySerializer(user).data,
+        'profile': ProfileSerializer(profile, context={'request': request}).data,
+        'csrfToken': get_token(request),
+    }
 
 
 @api_view(['GET'])
@@ -53,15 +78,13 @@ def api_login(request):
             username = user.username
     user = authenticate(request, username=username, password=serializer.validated_data['password'])
     if user is None:
-        return Response({'status': False, 'message': 'Kredensial tidak valid.'}, status=401)
+        # Pesan sama dengan form login web (AuthenticationForm).
+        message = AuthenticationForm.error_messages['invalid_login'] % {
+            'username': User._meta.get_field(User.USERNAME_FIELD).verbose_name,
+        }
+        return Response({'status': False, 'message': message}, status=401)
     login(request, user)
-    profile, _ = Profile.objects.get_or_create(user=user)
-    return Response({
-        'status': True, 'message': 'Login berhasil.',
-        'user': UserSummarySerializer(user).data,
-        'profile': ProfileSerializer(profile, context={'request': request}).data,
-        'csrfToken': get_token(request),
-    })
+    return Response(_login_payload(request, user, f'Selamat datang kembali, {user.username}!'))
 
 
 @api_view(['POST'])
@@ -91,3 +114,111 @@ def api_profile(request):
                          'errors': serializer.errors}, status=400)
     serializer.save()
     return Response({'status': True, 'message': 'Profil berhasil diperbarui.', 'profile': serializer.data})
+
+
+# ---------------------------------------------------------------------------
+# SSO UI untuk aplikasi mobile
+#
+# 1. Aplikasi membuka GET sso/login/?redirect_uri=...&code_challenge=... di
+#    browser. Server meneruskan ke SSO UI (CAS), lalu SSO UI kembali ke URL yang
+#    sama membawa `ticket`.
+# 2. Ticket diverifikasi dengan cara yang sama seperti login SSO web, lalu
+#    browser diarahkan ke redirect_uri?code=<kode sekali pakai>.
+# 3. Aplikasi menukar kode lewat POST sso/exchange/ beserta code_verifier
+#    (PKCE) sehingga sesi login tersimpan di aplikasi, bukan di browser.
+# ---------------------------------------------------------------------------
+SSO_CODE_SALT = 'authentication.sso.mobile'
+SSO_CODE_MAX_AGE = 300  # detik
+SSO_FAILED_MESSAGE = 'Login SSO UI gagal. Silakan coba lagi.'
+_PKCE_CHALLENGE_RE = re.compile(r'[A-Za-z0-9_-]{43}')
+_PKCE_VERIFIER_RE = re.compile(r'[A-Za-z0-9._~-]{43,128}')
+
+
+class _AppRedirect(HttpResponseRedirect):
+    allowed_schemes = ['http', 'https', settings.MOBILE_SSO_APP_SCHEME]
+
+
+def _is_allowed_sso_redirect(uri):
+    parts = urlsplit(uri)
+    if parts.scheme == settings.MOBILE_SSO_APP_SCHEME:
+        return True  # aplikasi Android/iOS (bakara://sso)
+    # Flutter web: halaman web/auth.html pada origin yang diizinkan CORS.
+    if parts.scheme not in ('http', 'https') or parts.path != '/auth.html':
+        return False
+    origin = f'{parts.scheme}://{parts.netloc}'
+    if origin in getattr(settings, 'CORS_ALLOWED_ORIGINS', []):
+        return True
+    return any(re.match(pattern, origin)
+               for pattern in getattr(settings, 'CORS_ALLOWED_ORIGIN_REGEXES', []))
+
+
+def _with_query(uri, **params):
+    parts = urlsplit(uri)
+    query = parse_qsl(parts.query, keep_blank_values=True) + list(params.items())
+    return urlunsplit(parts._replace(query=urlencode(query)))
+
+
+def _pkce_challenge(verifier):
+    digest = hashlib.sha256(verifier.encode('ascii')).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b'=').decode('ascii')
+
+
+def _last_login_marker(user):
+    # last_login berubah setiap login, sehingga kode tidak bisa dipakai ulang.
+    return user.last_login.isoformat() if user.last_login else ''
+
+
+@require_GET
+def api_sso_login(request):
+    redirect_uri = request.GET.get('redirect_uri', '')
+    challenge = request.GET.get('code_challenge', '')
+    if not _is_allowed_sso_redirect(redirect_uri) or not _PKCE_CHALLENGE_RE.fullmatch(challenge):
+        return HttpResponseBadRequest('Permintaan login SSO tidak valid.')
+
+    client = _build_sso_client(request, {'redirect_uri': redirect_uri, 'code_challenge': challenge})
+    ticket = request.GET.get('ticket')
+    if not ticket:
+        return HttpResponseRedirect(client.get_login_url())
+
+    try:
+        sso_username, attributes, _ = client.verify_ticket(ticket)
+    except (requests.RequestException, ParseError):
+        sso_username = None
+    if not sso_username:
+        return _AppRedirect(_with_query(redirect_uri, error='sso_failed'))
+
+    user = _get_or_create_sso_user(sso_username)
+    if not user.is_active:
+        return _AppRedirect(_with_query(redirect_uri, error='sso_failed'))
+    _prefill_profile_from_sso(user, attributes or {})
+    code = signing.dumps(
+        {'uid': str(user.pk), 'll': _last_login_marker(user), 'cc': challenge},
+        salt=SSO_CODE_SALT, compress=True,
+    )
+    return _AppRedirect(_with_query(redirect_uri, code=code))
+
+
+@api_view(['POST'])
+@authentication_classes([])
+@permission_classes([AllowAny])
+@parser_classes([JSONParser, FormParser, MultiPartParser])
+@csrf_protect
+def api_sso_exchange(request):
+    failed = Response({'status': False, 'message': SSO_FAILED_MESSAGE}, status=400)
+    code = str(request.data.get('code', ''))
+    verifier = str(request.data.get('code_verifier', ''))
+    try:
+        payload = signing.loads(code, salt=SSO_CODE_SALT, max_age=SSO_CODE_MAX_AGE)
+    except signing.BadSignature:
+        return failed
+    if (not isinstance(payload, dict) or not _PKCE_VERIFIER_RE.fullmatch(verifier)
+            or not constant_time_compare(_pkce_challenge(verifier), payload.get('cc', ''))):
+        return failed
+    user = User.objects.filter(pk=payload.get('uid'), is_active=True).first()
+    if user is None or _last_login_marker(user) != payload.get('ll'):
+        return failed
+
+    login(request, user, backend='django.contrib.auth.backends.ModelBackend')
+    level, message = sso_welcome_message(user)
+    level_name = 'warning' if level == messages.WARNING else 'success'
+    return Response(_login_payload(request, user, message, level_name))
