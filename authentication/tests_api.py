@@ -324,3 +324,73 @@ class MobileSsoAPITests(APITestCase):
                                               'Note that both fields may be case-sensitive.')
         ok = self.client.post(url, {'username': 'kesya@ui.ac.id', 'password': PASSWORD})
         self.assertEqual(ok.data['message'], 'Selamat datang kembali, kesya_ui!')
+
+    def test_sso_token_untuk_mobile_tanpa_sesi_dan_csrf(self, cas_client):
+        cas_client.return_value.verify_ticket.return_value = ('budi', {'npm': '2306123456'}, None)
+        code, _ = self._code_from(self._start(cas_client, ticket='ST-1'))
+        client = APIClient(enforce_csrf_checks=True)
+        url = reverse('authentication_api:api_sso_token')
+        self.assertEqual(client.post(url, {'code': code, 'code_verifier': 'x' * 43}).status_code, 400)
+        response = client.post(url, {'code': code, 'code_verifier': self.verifier}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['level'], 'warning')
+        self.assertNotIn('csrfToken', response.data)
+        self.assertNotIn('_auth_user_id', client.session)
+        client.credentials(HTTP_AUTHORIZATION=f"Token {response.data['token']}")
+        self.assertEqual(client.get(self.profile_url).data['profile']['angkatan'], 2023)
+        # Kode sekali pakai.
+        self.assertEqual(APIClient().post(url, {'code': code, 'code_verifier': self.verifier}).status_code, 400)
+
+
+class MobileTokenAPITests(APITestCase):
+    """Alur mobile ala Tutorial 10: token, tanpa cookie dan tanpa CSRF."""
+
+    def setUp(self):
+        self.user = User.objects.create_user('kesya_ui', 'kesya@ui.ac.id', PASSWORD)
+        self.client = APIClient(enforce_csrf_checks=True)
+        self.token_url = reverse('authentication_api:api_token_login')
+        self.profile_url = reverse('authentication_api:api_profile')
+        self.logout_url = reverse('authentication_api:api_logout')
+
+    def test_login_token_profil_dan_logout(self):
+        bad = self.client.post(self.token_url, {'username': 'kesya_ui', 'password': 'salah'}, format='json')
+        self.assertEqual(bad.status_code, 401)
+        self.assertEqual(bad.data['message'], 'Please enter a correct username and password. '
+                                              'Note that both fields may be case-sensitive.')
+
+        response = self.client.post(self.token_url, {'username': 'kesya@ui.ac.id', 'password': PASSWORD},
+                                    format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['message'], 'Selamat datang kembali, kesya_ui!')
+        self.assertEqual(response.data['profile']['username'], 'kesya_ui')
+        self.assertNotIn('_auth_user_id', self.client.session)
+        self.user.refresh_from_db()
+        self.assertIsNotNone(self.user.last_login)
+
+        self.assertEqual(self.client.get(self.profile_url).status_code, 403)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {response.data['token']}")
+        self.assertEqual(self.client.get(self.profile_url).status_code, 200)
+        self.assertEqual(self.client.patch(self.profile_url, {'line_id': 'kesya'}, format='json').status_code, 200)
+        self.assertEqual(self.client.get('/api/v1/transaksi/').status_code, 200)
+        self.assertEqual(self.client.post(self.logout_url).status_code, 200)
+        self.assertEqual(self.client.get(self.profile_url).status_code, 403)
+
+    def test_register_mobile_tanpa_csrf(self):
+        response = self.client.post(reverse('authentication_api:api_token_register'), {
+            'username': 'mahasiswa_baru', 'email': 'baru@ui.ac.id',
+            'password1': PASSWORD, 'password2': PASSWORD,
+        }, format='json')
+        self.assertEqual(response.status_code, 201)
+        bad = self.client.post(reverse('authentication_api:api_token_register'), {
+            'username': 'x', 'email': 'x@gmail.com', 'password1': PASSWORD, 'password2': PASSWORD,
+        }, format='json')
+        self.assertEqual(bad.status_code, 400)
+        self.assertIn('email', bad.data['errors'])
+
+    def test_cors_mengizinkan_header_authorization(self):
+        response = self.client.options(
+            self.profile_url, HTTP_ORIGIN='http://localhost:5050',
+            HTTP_ACCESS_CONTROL_REQUEST_METHOD='GET',
+            HTTP_ACCESS_CONTROL_REQUEST_HEADERS='authorization',
+        )
+        self.assertIn('authorization', response['Access-Control-Allow-Headers'])

@@ -2,7 +2,7 @@ from django.db import transaction
 from django.db.models import Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status
-from rest_framework.authentication import SessionAuthentication
+from rest_framework.authentication import SessionAuthentication, TokenAuthentication
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
@@ -25,7 +25,7 @@ def _daftar_aktif():
 
 
 @api_view(['GET', 'HEAD', 'POST'])
-@authentication_classes([SessionAuthentication])
+@authentication_classes([SessionAuthentication, TokenAuthentication])
 @permission_classes([IsAuthenticatedMinatParticipant])
 def minat_list(request):
     if request.method in ('GET', 'HEAD'):
@@ -59,7 +59,7 @@ def minat_list(request):
 
 
 @api_view(['GET', 'HEAD', 'DELETE'])
-@authentication_classes([SessionAuthentication])
+@authentication_classes([SessionAuthentication, TokenAuthentication])
 @permission_classes([IsAuthenticatedMinatParticipant])
 def minat_detail(request, minat_id):
     minat = get_object_or_404(MinatBarang.objects.select_related('barang__penjual__profile', 'pembeli__profile'), pk=minat_id)
@@ -75,7 +75,7 @@ def minat_detail(request, minat_id):
 
 
 @api_view(['POST'])
-@authentication_classes([SessionAuthentication])
+@authentication_classes([SessionAuthentication, TokenAuthentication])
 @permission_classes([IsAuthenticatedMinatParticipant])
 def minat_proses_transaksi(request, minat_id):
     with transaction.atomic():

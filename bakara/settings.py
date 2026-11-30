@@ -55,6 +55,7 @@ INSTALLED_APPS = [
     'transaksi',
     'review',
     'rest_framework',
+    'rest_framework.authtoken',
     'corsheaders',
 ]
 
@@ -80,6 +81,15 @@ CORS_ALLOWED_ORIGINS = ["https://darrel-rifathir-bakara.pws.cs.ui.ac.id"]
 if DEBUG:
     CORS_ALLOWED_ORIGIN_REGEXES = [r"^http://(localhost|127\.0\.0\.1)(:\d+)?$"]
 CORS_ALLOW_CREDENTIALS = True
+
+# Web memakai sesi (cookie), aplikasi mobile memakai token:
+# header `Authorization: Token <key>` dari POST /api/v1/auth/token/.
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'rest_framework.authentication.SessionAuthentication',
+        'rest_framework.authentication.TokenAuthentication',
+    ],
+}
 
 TEMPLATES = [
     {
