@@ -52,7 +52,7 @@ def minat_list(request):
     if existing:
         serializer = MinatBarangSerializer(existing, context={'request': request})
         return Response(serializer.data, status=status.HTTP_200_OK)
-    if MinatBarang.objects.filter(pembeli=request.user).count() >= 3:
+    if _daftar_aktif().filter(pembeli=request.user).count() >= 3:
         raise ValidationError({'barang': ['Kamu tidak boleh meminati lebih dari 3 barang.']})
     minat = MinatBarang.objects.create(barang=barang, pembeli=request.user)
     return Response(MinatBarangSerializer(minat, context={'request': request}).data, status=status.HTTP_201_CREATED)
