@@ -44,7 +44,6 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
-    'corsheaders', 
     'main',
     'authentication',
     'katalog',
@@ -52,11 +51,9 @@ INSTALLED_APPS = [
     'transaksi',
     'review',
     'rest_framework',
-    'rest_framework.authtoken', 
 ]
 
 MIDDLEWARE = [
-    'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -170,13 +167,3 @@ LOGIN_URL = '/auth/login/'
 # SSO UI (CAS)
 SSO_UI_URL = 'https://sso.ui.ac.id/cas2/'
 SSO_UI_FORCE_SERVICE_HTTPS = PRODUCTION
-
-
-REST_FRAMEWORK = {
-    'DEFAULT_AUTHENTICATION_CLASSES': [
-        'rest_framework.authentication.TokenAuthentication',
-        'rest_framework.authentication.SessionAuthentication',
-    ],
-}
-
-CORS_ALLOW_ALL_ORIGINS = True
