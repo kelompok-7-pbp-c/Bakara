@@ -71,7 +71,8 @@ class ProfileSerializer(serializers.ModelSerializer):
     email = serializers.EmailField(source='user.email', read_only=True)
     is_complete = serializers.BooleanField(read_only=True)
     whatsapp_link = serializers.CharField(read_only=True)
-    whatsapp = serializers.CharField(max_length=20, required=True)
+    # allow_blank: biar ProfileForm yang memberi pesan error, sama seperti di web.
+    whatsapp = serializers.CharField(max_length=20, required=True, allow_blank=True)
 
     class Meta:
         model = Profile

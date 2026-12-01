@@ -2,7 +2,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status
-from rest_framework.authentication import SessionAuthentication
+from rest_framework.authentication import SessionAuthentication, TokenAuthentication
 from rest_framework.decorators import (
     api_view,
     authentication_classes,
@@ -18,7 +18,7 @@ from .serializers import TransaksiSerializer
 
 
 @api_view(['GET', 'HEAD', 'POST'])
-@authentication_classes([SessionAuthentication])
+@authentication_classes([SessionAuthentication, TokenAuthentication])
 @permission_classes([IsPembeliOrPenjual])
 def transaksi_list(request):
     if request.method in ('GET', 'HEAD'):
@@ -62,7 +62,7 @@ def transaksi_list(request):
 
 
 @api_view(['GET', 'HEAD', 'DELETE'])
-@authentication_classes([SessionAuthentication])
+@authentication_classes([SessionAuthentication, TokenAuthentication])
 @permission_classes([IsPembeliOrPenjual])
 def transaksi_detail(request, transaksi_id):
     transaksi = get_object_or_404(
@@ -104,7 +104,7 @@ def transaksi_detail(request, transaksi_id):
 
 
 @api_view(['POST', 'PATCH'])
-@authentication_classes([SessionAuthentication])
+@authentication_classes([SessionAuthentication, TokenAuthentication])
 @permission_classes([IsPembeliOrPenjual])
 def transaksi_aksi(request, transaksi_id):
     transaksi = get_object_or_404(

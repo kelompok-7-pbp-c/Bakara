@@ -1,6 +1,6 @@
 from django.shortcuts import get_object_or_404
 from rest_framework import status
-from rest_framework.authentication import SessionAuthentication
+from rest_framework.authentication import SessionAuthentication, TokenAuthentication
 from rest_framework.decorators import (
     api_view,
     authentication_classes,
@@ -15,7 +15,7 @@ from katalog.serializers import BarangSerializer
 
 
 @api_view(['GET', 'HEAD', 'POST'])
-@authentication_classes([SessionAuthentication])
+@authentication_classes([SessionAuthentication, TokenAuthentication])
 @permission_classes([IsPenjualOrReadOnly])
 def barang_list(request):
     if request.method in ('GET', 'HEAD'):
@@ -60,7 +60,7 @@ def barang_list(request):
 
 
 @api_view(['GET', 'HEAD', 'PUT', 'PATCH', 'DELETE'])
-@authentication_classes([SessionAuthentication])
+@authentication_classes([SessionAuthentication, TokenAuthentication])
 @permission_classes([IsPenjualOrReadOnly])
 def barang_detail(request, barang_id):
     barang = get_object_or_404(
@@ -95,7 +95,7 @@ def barang_detail(request, barang_id):
 
 
 @api_view(['POST', 'PATCH'])
-@authentication_classes([SessionAuthentication])
+@authentication_classes([SessionAuthentication, TokenAuthentication])
 @permission_classes([IsPenjualOrReadOnly])
 def barang_status(request, barang_id):
     barang = get_object_or_404(Barang, pk=barang_id)
