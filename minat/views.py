@@ -10,6 +10,20 @@ from transaksi.models import Transaksi
 from .models import MinatBarang
 
 
+def _daftar_minat_aktif():
+    """Minat pada barang aktif yang belum pernah menyelesaikan transaksi."""
+    transaksi_selesai = Transaksi.objects.filter(
+        barang_id=OuterRef('barang_id'),
+        pembeli_id=OuterRef('pembeli_id'),
+        status=Transaksi.SELESAI,
+    )
+    return MinatBarang.objects.filter(
+        barang__status__in=[Barang.TERSEDIA, Barang.DALAM_PROSES],
+    ).annotate(
+        transaksi_selesai=Exists(transaksi_selesai),
+    ).filter(transaksi_selesai=False)
+
+
 @login_required(login_url='/auth/login/')
 @require_POST
 def tandai_minat(request, barang_id):
@@ -24,7 +38,7 @@ def tandai_minat(request, barang_id):
     # Minat baru hanya boleh dicatat saat barang masih tersedia.
     elif barang.status != Barang.TERSEDIA:
         messages.error(request, 'Barang ini sudah tidak tersedia.')
-    elif MinatBarang.objects.filter(pembeli=request.user).count() >= 3:
+    elif _daftar_minat_aktif().filter(pembeli=request.user).count() >= 3:
         messages.error(
             request, 'Kamu tidak boleh meminati lebih dari 3 barang')
     elif MinatBarang.objects.filter(barang=barang, pembeli=request.user).exists():
