@@ -39,7 +39,8 @@ def transaksi_list(request):
         peran = request.query_params.get('peran', '').strip()
 
         if status_filter:
-            queryset = queryset.filter(status=status_filter)
+            status_list = [s.strip() for s in status_filter.split(',') if s.strip()]
+            queryset = queryset.filter(status__in=status_list)
         if peran == 'pembeli':
             queryset = queryset.filter(pembeli=request.user)
         elif peran == 'penjual':
