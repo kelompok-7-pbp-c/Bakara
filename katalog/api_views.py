@@ -1,3 +1,4 @@
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication, TokenAuthentication
@@ -33,6 +34,17 @@ def barang_list(request):
             queryset = queryset.filter(status=status_barang)
         if penjual_id:
             queryset = queryset.filter(penjual__id=penjual_id)
+
+        # Jika membuka katalog umum (tanpa filter status/penjual eksplisit),
+        # sembunyikan barang SELESAI dan barang DALAM_PROSES milik orang lain
+        if not status_barang and not penjual_id:
+            if request.user.is_authenticated:
+                queryset = queryset.filter(
+                    Q(status=Barang.TERSEDIA)
+                    | Q(penjual=request.user, status=Barang.DALAM_PROSES)
+                )
+            else:
+                queryset = queryset.filter(status=Barang.TERSEDIA)
 
         # Memanfaatkan method filter_katalog yang sudah ada di BarangQuerySet
         queryset = queryset.filter_katalog(
