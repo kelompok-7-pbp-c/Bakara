@@ -39,8 +39,18 @@ class ReviewSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Rating harus berupa angka 1 sampai 5.")
         return value
 
+    def validate_transaksi(self, value):
+        if self.instance is not None and value != self.instance.transaksi:
+            raise serializers.ValidationError(
+                "Transaksi pada ulasan yang sudah ada tidak dapat diubah."
+            )
+        return value
+
     def validate_komentar(self, value):
-        return strip_tags(value).strip()
+        cleaned = strip_tags(value).strip()
+        if len(cleaned) > 500:
+            raise serializers.ValidationError("Ulasan maksimal 500 karakter.")
+        return cleaned
 
     def get_reviewer_username(self, obj):
         return getattr(obj.reviewer, "username", "")

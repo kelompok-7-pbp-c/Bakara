@@ -27,11 +27,18 @@ def review_list(request):
 
         rating_param = request.query_params.get("rating", "").strip()
         if rating_param:
-            reviews = reviews.filter(rating=rating_param)
+            if not rating_param.isdigit() or int(rating_param) not in (1, 2, 3, 4, 5):
+                raise ValidationError({"rating": ["Rating harus berupa angka 1 sampai 5."]})
+            reviews = reviews.filter(rating=int(rating_param))
 
         transaksi_param = request.query_params.get("transaksi", "").strip()
         if transaksi_param:
-            reviews = reviews.filter(transaksi_id=transaksi_param)
+            try:
+                transaksi_uuid = uuid.UUID(transaksi_param)
+            except ValueError:
+                raise ValidationError({"transaksi": ["ID transaksi tidak valid."]})
+            reviews = reviews.filter(transaksi_id=transaksi_uuid)
+
 
         serializer = ReviewSerializer(
             reviews, many=True, context={"request": request}
