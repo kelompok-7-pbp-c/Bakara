@@ -15,7 +15,8 @@
                 {% else %}Perbarui informasi listing barangmu.{% endif %}
             </p>
 
-            <form method="post" enctype="multipart/form-data" novalidate>
+            <form method="post" enctype="multipart/form-data" novalidate
+                  onsubmit="if(this.dataset.submitting==='true'){event.preventDefault();return false;}this.dataset.submitting='true';var btn=this.querySelector('button[type=submit]');if(btn){btn.disabled=true;btn.textContent='Menyimpan...';}">
                 {% csrf_token %}
 
                 <!-- Nama Barang -->

@@ -28,6 +28,12 @@ function debounce(fn, delay) {
 
 // Render Kartu Barang 
 
+const STATUS_LABELS = {
+  tersedia: 'Tersedia',
+  dalam_proses: 'Dalam Proses',
+  selesai: 'Selesai',
+};
+
 /**
  * Render satu kartu barang dari data JSON.
  * Fallback foto menggunakan placeholder abu-abu netral minimalis (tanpa emoji).
@@ -45,9 +51,10 @@ function renderKartuBarang(b) {
          </svg>
        </div>`;
 
+  const statusLabel = b.status_label || b.status_display || STATUS_LABELS[b.status] || b.status;
   const statusBadge = b.status !== 'tersedia'
     ? `<span class="badge badge-status badge-status-${escapeHtml(b.status)}">
-         ${escapeHtml(b.status)}
+         ${escapeHtml(statusLabel)}
        </span>`
     : '';
 
@@ -260,7 +267,9 @@ function initTambahBarangModal() {
 
   if (closeBtn) closeBtn.addEventListener('click', closeModal);
   modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && modal.style.display === 'flex') closeModal();
+  });
 
   // Submit via fetch()
   form.addEventListener('submit', async (e) => {
@@ -302,7 +311,7 @@ function initTambahBarangModal() {
             .flatMap(([field, errs]) => errs.map((err) => `<li><strong>${escapeHtml(field)}:</strong> ${escapeHtml(err)}</li>`))
             .join('');
           errBox.innerHTML = `<ul class="ajax-error-list">${msgs}</ul>`;
-        } else {
+        } else if (errBox) {
           errBox.innerHTML = '<p class="form-error">Periksa kembali isian formulir Anda.</p>';
         }
       }

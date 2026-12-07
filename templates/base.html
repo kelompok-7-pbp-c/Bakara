@@ -47,26 +47,37 @@
 
             <!-- Action Icons -->
             <div class="nav-actions">
+                <!-- Ikon Lonceng Polos Tanpa Border → Langsung ke Halaman Notifikasi -->
+                <a href="{% url 'main:show_notifikasi' %}" class="nav-notif-link" aria-label="Notifikasi">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                        <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+                    </svg>
+                    {% if user.is_authenticated %}
+                        <span class="nav-notif-badge hide" id="nav-notif-badge">0</span>
+                    {% endif %}
+                </a>
+
                 {% if user.is_authenticated %}
-                    <form action="{% url 'authentication:logout' %}" method="POST" class="nav-logout-form">
-                        {% csrf_token %}
-                        <button type="submit" class="btn-nav-primary">Keluar</button>
-                    </form>
-                    <a href="{% url 'main:show_profil' %}" class="nav-avatar" aria-label="Profil saya">
+                    <a href="{% url 'main:show_profil' %}" class="nav-avatar" aria-label="Profil saya" title="Profil saya">
                         {% if user.profile.photo %}
                             <img src="{{ user.profile.photo.url }}" alt="" class="nav-avatar-photo">
                         {% else %}
                             {{ user.username|first|upper }}
                         {% endif %}
                     </a>
+                    <form action="{% url 'authentication:logout' %}" method="POST" class="nav-logout-form">
+                        {% csrf_token %}
+                        <button type="submit" class="btn-nav-primary">Keluar</button>
+                    </form>
                 {% else %}
-                    <a href="{% url 'authentication:login' %}" class="btn-nav-primary">Masuk</a>
-                    <a href="{% url 'authentication:login' %}" class="nav-avatar" aria-label="Masuk atau Daftar">
+                    <a href="{% url 'authentication:login' %}" class="nav-avatar" aria-label="Masuk atau Daftar" title="Masuk atau Daftar">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
                             <circle cx="12" cy="7" r="4"></circle>
                         </svg>
                     </a>
+                    <a href="{% url 'authentication:login' %}" class="btn-nav-primary">Masuk</a>
                 {% endif %}
             </div>
         </div>
@@ -94,6 +105,38 @@
             <p class="footer-copy">&copy; 2026 {{ brand_name }}. Kelompok 7 PBP C</p>
         </div>
     </footer>
+
+    {% if user.is_authenticated %}
+    <script>
+        (async function () {
+            const badge = document.getElementById('nav-notif-badge');
+            if (!badge) return;
+            try {
+                const [trxRes, minatRes] = await Promise.all([
+                    fetch('/api/v1/transaksi/', { headers: { Accept: 'application/json' } }),
+                    fetch('/api/v1/minat/?peran=penjual', { headers: { Accept: 'application/json' } }),
+                ]);
+                const trxData = trxRes.ok ? await trxRes.json() : { transaksi: [] };
+                const minatData = minatRes.ok ? await minatRes.json() : { minat: [] };
+
+                const activeTrx = (trxData.transaksi || []).filter(
+                    t => t.status === 'menunggu' || t.status === 'disetujui'
+                ).length;
+                const activeMinat = (minatData.minat || []).filter(
+                    m => m.barang_status !== 'selesai'
+                ).length;
+
+                const total = activeTrx + activeMinat;
+                if (total > 0) {
+                    badge.textContent = total > 9 ? '9+' : String(total);
+                    badge.classList.remove('hide');
+                } else {
+                    badge.classList.add('hide');
+                }
+            } catch (_) {}
+        })();
+    </script>
+    {% endif %}
 
     {% block script %}{% endblock script %}
 </body>
