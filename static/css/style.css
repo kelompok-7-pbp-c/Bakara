@@ -193,8 +193,14 @@ ol {
 .nav-actions {
     display:     flex;
     align-items: center;
-    gap:         var(--spacing-md);
+    gap:         12px;
     flex-shrink: 0;
+}
+
+.nav-logout-form {
+    margin:      0;
+    display:     flex;
+    align-items: center;
 }
 
 /* Avatar / Profile Button */
@@ -207,6 +213,7 @@ ol {
     display:         flex;
     align-items:     center;
     justify-content: center;
+    flex-shrink:     0;
     font-size:       13px;
     font-weight:     600;
     font-family:     var(--font-heading);
@@ -230,10 +237,17 @@ ol {
 .btn-nav-primary {
     background-color: var(--color-accent-gold);
     color:            var(--color-primary);
+    border:           none;
     padding:          8px 20px;
     border-radius:    var(--radius-pill);
+    display:          inline-flex;
+    align-items:      center;
+    justify-content:  center;
     font-weight:      600;
     font-size:        14px;
+    line-height:      1.2;
+    white-space:      nowrap;
+    cursor:           pointer;
     transition:       background-color var(--transition-fast),
                       transform var(--transition-fast);
 }
@@ -2631,6 +2645,7 @@ textarea.form-input {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    flex-shrink: 0;
     width: 36px;
     height: 36px;
     border: none;
