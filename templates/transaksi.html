@@ -13,6 +13,22 @@
         </header>
 
         <div class="transaksi-filter-bar">
+            <div class="transaksi-search-wrap">
+                <svg class="transaksi-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="8"></circle>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <input
+                    type="text"
+                    id="trx-search-input"
+                    class="transaksi-search-input"
+                    placeholder="Cari nama barang atau partner..."
+                    autocomplete="off"
+                    aria-label="Cari transaksi"
+                >
+                <button type="button" id="trx-search-clear" class="transaksi-search-clear hide" aria-label="Hapus pencarian">×</button>
+            </div>
+
             <div class="filter-group" role="tablist" aria-label="Filter peran transaksi">
                 <button type="button" class="filter-btn active" data-filter="all">Semua</button>
                 <button type="button" class="filter-btn" data-filter="permintaan">Permintaan Saya</button>
@@ -54,6 +70,8 @@
     let allTransactions = [];
     let currentFilter = 'all';
     let currentStatusFilter = 'semua';
+    let currentSearchQuery = '';
+    let searchDebounceTimer;
 
     const REVIEW_PAGE_URL = "{% url 'review:show_review' %}"; 
 
@@ -63,6 +81,8 @@
     const trxContainer = document.getElementById('trx-container');
     const filterButtons = document.querySelectorAll('.filter-btn[data-filter]');
     const statusSelect = document.getElementById('trx-status-select');
+    const searchInput = document.getElementById('trx-search-input');
+    const searchClear = document.getElementById('trx-search-clear');
 
     function escapeHtml(value) {
         return String(value ?? '')
@@ -190,14 +210,22 @@
     }
 
     function renderTransactions() {
+        const q = currentSearchQuery.toLowerCase();
         const filtered = allTransactions.filter(item => {
             const matchPeran =
                 currentFilter === 'permintaan' ? !item.is_penjual :
                 currentFilter === 'barang_saya' ? item.is_penjual :
                 true;
             if (!matchPeran) return false;
-            if (currentStatusFilter === 'semua') return true;
-            return currentStatusFilter.split(',').includes(item.status);
+            if (currentStatusFilter !== 'semua' && !currentStatusFilter.split(',').includes(item.status)) {
+                return false;
+            }
+            if (q) {
+                const nama = String(item.barang_nama || '').toLowerCase();
+                const partner = String(item.partner_name || '').toLowerCase();
+                return nama.includes(q) || partner.includes(q);
+            }
+            return true;
         });
 
         trxContainer.innerHTML = '';
@@ -240,6 +268,25 @@
     statusSelect.addEventListener('change', () => {
         currentStatusFilter = statusSelect.value;
         renderTransactions();
+    });
+
+    searchInput.addEventListener('input', () => {
+        const val = searchInput.value;
+        searchClear.classList.toggle('hide', val.length === 0);
+        clearTimeout(searchDebounceTimer);
+        searchDebounceTimer = setTimeout(() => {
+            currentSearchQuery = val.trim();
+            renderTransactions();
+        }, 350);
+    });
+
+    searchClear.addEventListener('click', () => {
+        clearTimeout(searchDebounceTimer);
+        searchInput.value = '';
+        searchClear.classList.add('hide');
+        currentSearchQuery = '';
+        renderTransactions();
+        searchInput.focus();
     });
 
     loadTransactions();
