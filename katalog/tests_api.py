@@ -33,6 +33,7 @@ class BarangAPITest(APITestCase):
         super().tearDownClass()
 
     def setUp(self):
+        Barang.objects.all().delete()
         self.penjual = User.objects.create_user(
             username='penjual_ui',
             password='test-password',

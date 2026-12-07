@@ -14,7 +14,7 @@ class IsPenjualOrReadOnly(BasePermission):
     def has_object_permission(self, request, view, obj):
         if request.method in SAFE_METHODS:
             return True
-        if request.method in ('PUT', 'PATCH'):
+        if request.method in ('POST', 'PUT', 'PATCH'):
             return obj.bisa_diedit_oleh(request.user)
         if request.method == 'DELETE':
             return obj.bisa_dihapus_oleh(request.user)

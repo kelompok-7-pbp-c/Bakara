@@ -1,6 +1,7 @@
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status
-from rest_framework.authentication import SessionAuthentication
+from rest_framework.authentication import SessionAuthentication, TokenAuthentication
 from rest_framework.decorators import (
     api_view,
     authentication_classes,
@@ -15,7 +16,7 @@ from katalog.serializers import BarangSerializer
 
 
 @api_view(['GET', 'HEAD', 'POST'])
-@authentication_classes([SessionAuthentication])
+@authentication_classes([SessionAuthentication, TokenAuthentication])
 @permission_classes([IsPenjualOrReadOnly])
 def barang_list(request):
     if request.method in ('GET', 'HEAD'):
@@ -33,6 +34,17 @@ def barang_list(request):
             queryset = queryset.filter(status=status_barang)
         if penjual_id:
             queryset = queryset.filter(penjual__id=penjual_id)
+
+        # Jika membuka katalog umum (tanpa filter status/penjual eksplisit),
+        # sembunyikan barang SELESAI dan barang DALAM_PROSES milik orang lain
+        if not status_barang and not penjual_id:
+            if request.user.is_authenticated:
+                queryset = queryset.filter(
+                    Q(status=Barang.TERSEDIA)
+                    | Q(penjual=request.user, status=Barang.DALAM_PROSES)
+                )
+            else:
+                queryset = queryset.filter(status=Barang.TERSEDIA)
 
         # Memanfaatkan method filter_katalog yang sudah ada di BarangQuerySet
         queryset = queryset.filter_katalog(
@@ -60,7 +72,7 @@ def barang_list(request):
 
 
 @api_view(['GET', 'HEAD', 'PUT', 'PATCH', 'DELETE'])
-@authentication_classes([SessionAuthentication])
+@authentication_classes([SessionAuthentication, TokenAuthentication])
 @permission_classes([IsPenjualOrReadOnly])
 def barang_detail(request, barang_id):
     barang = get_object_or_404(
@@ -79,6 +91,13 @@ def barang_detail(request, barang_id):
         return Response(serializer.data)
 
     if request.method == 'DELETE':
+        if barang.status != Barang.TERSEDIA or barang.punya_transaksi_terkunci():
+            return Response(
+                {
+                    'detail': 'Barang tidak dapat dihapus karena sedang dalam proses atau memiliki riwayat transaksi.'
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
         barang.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -95,7 +114,7 @@ def barang_detail(request, barang_id):
 
 
 @api_view(['POST', 'PATCH'])
-@authentication_classes([SessionAuthentication])
+@authentication_classes([SessionAuthentication, TokenAuthentication])
 @permission_classes([IsPenjualOrReadOnly])
 def barang_status(request, barang_id):
     barang = get_object_or_404(Barang, pk=barang_id)
@@ -103,6 +122,14 @@ def barang_status(request, barang_id):
     permission = IsPenjualOrReadOnly()
     if not permission.has_object_permission(request, None, barang):
         raise PermissionDenied(permission.message)
+
+    if barang.status == Barang.DALAM_PROSES or barang.punya_transaksi_terkunci():
+        return Response(
+            {
+                'detail': 'Status barang tidak dapat diubah manual karena sedang dalam proses atau sudah memiliki transaksi.'
+            },
+            status=status.HTTP_409_CONFLICT,
+        )
 
     new_status = request.data.get('status', '').strip()
     valid_statuses = dict(Barang.STATUS_CHOICES).keys()

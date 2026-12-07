@@ -2,8 +2,12 @@ from django.urls import path
 
 from . import views
 
+# Namespace ini membuat URL dapat dipanggil dengan nama seperti
+# minat:daftar_peminat dari template maupun view lain.
 app_name = 'minat'
 
+# URL fitur minat: melihat daftar, menandai atau membatalkan minat,
+# dan melanjutkan minat terpilih menjadi transaksi.
 urlpatterns = [
     path('peminat/', views.daftar_peminat, name='daftar_peminat'),
     path('<uuid:barang_id>/tandai/', views.tandai_minat, name='tandai_minat'),

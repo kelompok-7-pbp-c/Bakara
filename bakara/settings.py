@@ -29,9 +29,13 @@ SECRET_KEY = 'django-insecure-@g)nft5mun!)t-16u5^=08#pr0hx^-wr!tpy-p67z9&lvf3r&(
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = ["localhost", "127.0.0.1",
+# 10.0.2.2 = alamat host dari dalam emulator Android (dipakai aplikasi mobile).
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", "10.0.2.2",
                  "darrel-rifathir-bakara.pws.cs.ui.ac.id"]
 CSRF_TRUSTED_ORIGINS = ["https://darrel-rifathir-bakara.pws.cs.ui.ac.id"]
+if DEBUG:
+    # Flutter web (Chrome) dijalankan dengan `flutter run -d chrome --web-port 5050` (port 5000 dipakai AirPlay di macOS).
+    CSRF_TRUSTED_ORIGINS += ["http://localhost:5050", "http://127.0.0.1:5050"]
 PRODUCTION = os.getenv('PRODUCTION', 'False').lower() == 'true'
 
 
@@ -51,10 +55,13 @@ INSTALLED_APPS = [
     'transaksi',
     'review',
     'rest_framework',
-    
+    'rest_framework.authtoken',
+    'corsheaders',
 ]
 
 MIDDLEWARE = [
+    # Harus di atas CommonMiddleware agar header CORS ikut terpasang.
+    'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -66,6 +73,23 @@ MIDDLEWARE = [
 ]
 
 ROOT_URLCONF = 'bakara.urls'
+
+# CORS untuk aplikasi Flutter (bakara_mobile). Hanya dibutuhkan saat dijalankan
+# di browser (Flutter web); emulator Android/iOS tidak terkena aturan CORS.
+CORS_URLS_REGEX = r'^/(api/v1|media)/.*$'
+CORS_ALLOWED_ORIGINS = ["https://darrel-rifathir-bakara.pws.cs.ui.ac.id"]
+if DEBUG:
+    CORS_ALLOWED_ORIGIN_REGEXES = [r"^http://(localhost|127\.0\.0\.1)(:\d+)?$"]
+CORS_ALLOW_CREDENTIALS = True
+
+# Web memakai sesi (cookie), aplikasi mobile memakai token:
+# header `Authorization: Token <key>` dari POST /api/v1/auth/token/.
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'rest_framework.authentication.SessionAuthentication',
+        'rest_framework.authentication.TokenAuthentication',
+    ],
+}
 
 TEMPLATES = [
     {
@@ -168,3 +192,5 @@ LOGIN_URL = '/auth/login/'
 # SSO UI (CAS)
 SSO_UI_URL = 'https://sso.ui.ac.id/cas2/'
 SSO_UI_FORCE_SERVICE_HTTPS = PRODUCTION
+# Skema deep link aplikasi mobile untuk kembali dari SSO UI (bakara://sso).
+MOBILE_SSO_APP_SCHEME = 'bakara'

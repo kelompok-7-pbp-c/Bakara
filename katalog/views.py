@@ -21,7 +21,8 @@ def show_katalog(request):
     if request.user.is_authenticated:
     # Pembeli melihat barang yang tersedia, penjual juga bisa melihat barang miliknya sendiri (meski sedang diproses)
         base_qs = Barang.objects.filter(
-            Q(status=Barang.TERSEDIA) | Q(penjual=request.user)
+            Q(status=Barang.TERSEDIA)
+            | Q(penjual=request.user, status=Barang.DALAM_PROSES)
         ).select_related('penjual__profile')
     else:
         base_qs = Barang.objects.tersedia()
@@ -161,6 +162,13 @@ def hapus_barang(request, pk):
     if not barang.bisa_dihapus_oleh(request.user):
         raise PermissionDenied(
             "Kamu tidak memiliki izin untuk menghapus barang ini.")
+
+    if barang.status != Barang.TERSEDIA or barang.punya_transaksi_terkunci():
+        messages.error(
+            request,
+            'Barang tidak dapat dihapus karena sedang dalam proses atau memiliki riwayat transaksi.'
+        )
+        return redirect('katalog:detail_barang', pk=barang.pk)
 
     nama_barang = barang.nama
     is_moderator = (request.user.is_staff or request.user.is_superuser) and request.user != barang.penjual
