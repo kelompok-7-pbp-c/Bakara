@@ -21,6 +21,9 @@ class MinatBarangSerializer(serializers.ModelSerializer):
     transaksi_status = serializers.SerializerMethodField()
     bisa_diproses = serializers.SerializerMethodField()
     bisa_dibatalkan = serializers.SerializerMethodField()
+    barang_jenis_label = serializers.SerializerMethodField()
+    barang_harga_display = serializers.ReadOnlyField(source='barang.harga_display')
+    barang_foto_url = serializers.SerializerMethodField()
 
     class Meta:
         model = MinatBarang
@@ -29,8 +32,28 @@ class MinatBarangSerializer(serializers.ModelSerializer):
             'pembeli', 'pembeli_username', 'dibuat_pada', 'peran',
             'nama_kontak', 'whatsapp', 'whatsapp_link', 'line_id',
             'barang_status', 'transaksi_status', 'bisa_diproses', 'bisa_dibatalkan',
+            'barang_jenis_label', 'barang_harga_display', 'barang_foto_url',
         ]
         read_only_fields = fields
+
+    def get_barang_jenis_label(self, obj):
+        # Sama dengan label di TransaksiSerializer agar kartu di app seragam.
+        return {
+            Barang.DONASI: 'Donasi',
+            Barang.PINJAM: 'Pinjam',
+            Barang.JUAL: 'Jual',
+        }.get(obj.barang.jenis, obj.barang.jenis)
+
+    def get_barang_foto_url(self, obj):
+        if not obj.barang.foto:
+            return ''
+        try:
+            request = self.context.get('request')
+            if request is not None:
+                return request.build_absolute_uri(obj.barang.foto.url)
+            return obj.barang.foto.url
+        except ValueError:
+            return ''
 
     def _kontak(self, obj):
         request = self.context.get('request')
