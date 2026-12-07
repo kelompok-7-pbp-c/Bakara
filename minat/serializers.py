@@ -1,6 +1,10 @@
 from rest_framework import serializers
 
+from transaksi.models import Transaksi
+
+from katalog.models import Barang
 from .models import MinatBarang
+from .queries import STATUS_TRANSAKSI_AKTIF
 
 
 class MinatBarangSerializer(serializers.ModelSerializer):
@@ -13,6 +17,10 @@ class MinatBarangSerializer(serializers.ModelSerializer):
     whatsapp = serializers.SerializerMethodField()
     whatsapp_link = serializers.SerializerMethodField()
     line_id = serializers.SerializerMethodField()
+    barang_status = serializers.CharField(source='barang.status', read_only=True)
+    transaksi_status = serializers.SerializerMethodField()
+    bisa_diproses = serializers.SerializerMethodField()
+    bisa_dibatalkan = serializers.SerializerMethodField()
 
     class Meta:
         model = MinatBarang
@@ -20,6 +28,7 @@ class MinatBarangSerializer(serializers.ModelSerializer):
             'id', 'barang', 'barang_nama', 'penjual_id', 'penjual_username',
             'pembeli', 'pembeli_username', 'dibuat_pada', 'peran',
             'nama_kontak', 'whatsapp', 'whatsapp_link', 'line_id',
+            'barang_status', 'transaksi_status', 'bisa_diproses', 'bisa_dibatalkan',
         ]
         read_only_fields = fields
 
@@ -55,3 +64,35 @@ class MinatBarangSerializer(serializers.ModelSerializer):
     def get_line_id(self, obj):
         profile = self._kontak(obj)
         return profile.line_id if profile else ''
+
+    # Status transaksi diambil dari anotasi queries.daftar_minat_aktif() jika
+    # tersedia, dan dihitung langsung untuk objek tanpa anotasi (mis. baru dibuat).
+    def get_transaksi_status(self, obj):
+        if hasattr(obj, 'transaksi_status'):
+            return obj.transaksi_status or ''
+        terbaru = Transaksi.objects.filter(
+            barang_id=obj.barang_id, pembeli_id=obj.pembeli_id,
+        ).order_by('-dibuat_pada').values_list('status', flat=True).first()
+        return terbaru or ''
+
+    def _barang_punya_transaksi_aktif(self, obj):
+        if hasattr(obj, 'barang_punya_transaksi_aktif'):
+            return obj.barang_punya_transaksi_aktif
+        return Transaksi.objects.filter(
+            barang_id=obj.barang_id, status__in=STATUS_TRANSAKSI_AKTIF,
+        ).exists()
+
+    def get_bisa_diproses(self, obj):
+        """Penjual boleh memilih peminat ini (sama dengan aturan web)."""
+        if self.get_peran(obj) != 'penjual':
+            return False
+        return (
+            obj.barang.status == Barang.TERSEDIA
+            and not self._barang_punya_transaksi_aktif(obj)
+        )
+
+    def get_bisa_dibatalkan(self, obj):
+        """Pembeli boleh membatalkan minat selama belum ada transaksi aktif."""
+        if self.get_peran(obj) != 'pembeli':
+            return False
+        return self.get_transaksi_status(obj) not in STATUS_TRANSAKSI_AKTIF

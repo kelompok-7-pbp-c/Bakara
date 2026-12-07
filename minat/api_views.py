@@ -1,5 +1,5 @@
 from django.db import transaction
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication, TokenAuthentication
@@ -10,18 +10,14 @@ from rest_framework.response import Response
 from katalog.models import Barang
 from transaksi.models import Transaksi
 from .models import MinatBarang
+from .queries import (
+    PESAN_BATAL_DITOLAK,
+    daftar_minat_aktif,
+    pesan_transaksi_aktif_barang,
+    transaksi_aktif_pembeli,
+)
 from .permissions import IsAuthenticatedMinatParticipant
 from .serializers import MinatBarangSerializer
-
-
-def _daftar_aktif():
-    selesai = Transaksi.objects.filter(
-        barang_id=OuterRef('barang_id'), pembeli_id=OuterRef('pembeli_id'),
-        status=Transaksi.SELESAI,
-    )
-    return MinatBarang.objects.filter(
-        barang__status__in=[Barang.TERSEDIA, Barang.DALAM_PROSES],
-    ).annotate(transaksi_selesai=Exists(selesai)).filter(transaksi_selesai=False)
 
 
 @api_view(['GET', 'HEAD', 'POST'])
@@ -29,7 +25,7 @@ def _daftar_aktif():
 @permission_classes([IsAuthenticatedMinatParticipant])
 def minat_list(request):
     if request.method in ('GET', 'HEAD'):
-        queryset = _daftar_aktif().filter(
+        queryset = daftar_minat_aktif().filter(
             Q(barang__penjual=request.user) | Q(pembeli=request.user)
         ).select_related('barang', 'barang__penjual__profile', 'pembeli__profile')
         peran = request.query_params.get('peran', '').strip()
@@ -52,7 +48,7 @@ def minat_list(request):
     if existing:
         serializer = MinatBarangSerializer(existing, context={'request': request})
         return Response(serializer.data, status=status.HTTP_200_OK)
-    if _daftar_aktif().filter(pembeli=request.user).count() >= 3:
+    if daftar_minat_aktif().filter(pembeli=request.user).count() >= 3:
         raise ValidationError({'barang': ['Kamu tidak boleh meminati lebih dari 3 barang.']})
     minat = MinatBarang.objects.create(barang=barang, pembeli=request.user)
     return Response(MinatBarangSerializer(minat, context={'request': request}).data, status=status.HTTP_201_CREATED)
@@ -70,6 +66,8 @@ def minat_detail(request, minat_id):
         return Response(MinatBarangSerializer(minat, context={'request': request}).data)
     if minat.pembeli_id != request.user.id:
         raise PermissionDenied('Hanya pembeli yang dapat membatalkan minat ini.')
+    if transaksi_aktif_pembeli(minat.barang, request.user):
+        return Response({'detail': PESAN_BATAL_DITOLAK}, status=status.HTTP_409_CONFLICT)
     minat.delete()
     return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -85,8 +83,9 @@ def minat_proses_transaksi(request, minat_id):
         barang = Barang.objects.select_for_update().get(pk=minat.barang_id)
         if barang.status != Barang.TERSEDIA:
             return Response({'detail': 'Barang ini sudah diproses atau tidak tersedia.'}, status=status.HTTP_409_CONFLICT)
-        if Transaksi.objects.filter(barang=barang, status__in=[Transaksi.MENUNGGU, Transaksi.DISETUJUI]).exists():
-            return Response({'detail': 'Barang ini sudah memiliki transaksi aktif.'}, status=status.HTTP_409_CONFLICT)
+        pesan = pesan_transaksi_aktif_barang(barang)
+        if pesan:
+            return Response({'detail': pesan}, status=status.HTTP_409_CONFLICT)
         transaksi = Transaksi.objects.create(barang=barang, pembeli=minat.pembeli, status=Transaksi.DISETUJUI)
         barang.status = Barang.DALAM_PROSES
         barang.save(update_fields=['status', 'diperbarui_pada'])

@@ -65,10 +65,14 @@
                 </div>
                 <div class="interest-card-footer">
                     <span class="interest-status">Ditandai {{ minat.dibuat_pada|date:"d M Y" }}</span>
+                    {% if minat.transaksi_status == 'menunggu' or minat.transaksi_status == 'disetujui' %}
+                    <a class="btn btn-ghost" href="{% url 'transaksi:show_transaction' %}">Kelola di Transaksi</a>
+                    {% else %}
                     <form action="{% url 'minat:batalkan_minat' barang.pk %}" method="post">
                         {% csrf_token %}
                         <button type="submit" class="btn btn-ghost">Batalkan Minat</button>
                     </form>
+                    {% endif %}
                 </div>
             </article>
             {% endwith %}
@@ -132,15 +136,17 @@
                 </div>
                 <div class="interest-card-footer">
                     <span class="interest-status">Tertarik {{ minat.dibuat_pada|date:"d M Y" }}</span>
-                    {% if minat.barang.status == 'tersedia' and minat.transaksi_status != 'menunggu' and minat.transaksi_status != 'disetujui' %}
+                    {% if minat.barang.status == 'tersedia' and not minat.barang_punya_transaksi_aktif %}
                     <form action="{% url 'minat:proses_transaksi' minat.pk %}" method="post" onsubmit="return confirm('Pilih peminat ini dan mulai transaksi resmi?');">
                         {% csrf_token %}
                         <button type="submit" class="btn btn-primary">Pilih &amp; Proses</button>
                     </form>
                     {% elif minat.transaksi_status == 'menunggu' %}
-                    <span class="interest-status">Menunggu konfirmasi</span>
+                    <a class="btn btn-ghost" href="{% url 'transaksi:show_transaction' %}">Konfirmasi di Transaksi</a>
                     {% elif minat.transaksi_status == 'disetujui' %}
                     <span class="interest-status">Peminat terpilih</span>
+                    {% elif minat.barang.status == 'tersedia' %}
+                    <a class="btn btn-ghost" href="{% url 'transaksi:show_transaction' %}" title="Setujui atau tolak pengajuan yang menunggu sebelum memilih peminat lain.">Ada pengajuan lain di Transaksi</a>
                     {% elif minat.barang.status == 'dalam_proses' %}
                     <span class="interest-status">Peminat lain sedang diproses</span>
                     {% elif minat.barang.status == 'selesai' %}

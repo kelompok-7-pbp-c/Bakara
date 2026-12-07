@@ -11,8 +11,11 @@ User = get_user_model()
 
 
 class MinatViewTests(TestCase):
+    """Menguji akses, pencatatan, pembatalan, dan daftar minat."""
+
     @classmethod
     def setUpTestData(cls):
+        # Data dasar dipakai bersama oleh pengujian dalam kelas ini.
         cls.penjual = User.objects.create_user(
             username='penjual', password='password-kuat-123'
         )
@@ -171,8 +174,11 @@ class MinatViewTests(TestCase):
 
 
 class ProsesTransaksiDariMinatTests(TestCase):
+    """Menguji pemilihan peminat oleh penjual untuk membuat transaksi."""
+
     @classmethod
     def setUpTestData(cls):
+        # Siapkan penjual, calon pembeli, barang, dan satu catatan minat.
         cls.penjual = User.objects.create_user(
             username='penjual', password='password-kuat-123'
         )
@@ -264,3 +270,86 @@ class ProsesTransaksiDariMinatTests(TestCase):
 
         self.assertEqual(response.status_code, 405)
         self.assertFalse(Transaksi.objects.exists())
+
+
+class InteraksiMinatTransaksiTests(TestCase):
+    """Bug interaksi modul minat dengan modul transaksi."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.penjual = User.objects.create_user(
+            username='penjual', password='password-kuat-123'
+        )
+        cls.pembeli = User.objects.create_user(
+            username='pembeli', password='password-kuat-123'
+        )
+        cls.pembeli_lain = User.objects.create_user(
+            username='pembeli-lain', password='password-kuat-123'
+        )
+        cls.barang = Barang.objects.create(
+            penjual=cls.penjual, nama='Meja Lipat', kategori=Barang.FURNITUR,
+            jenis=Barang.JUAL, kondisi=Barang.BAIK, harga=75000,
+            foto='barang_photos/meja.jpg',
+        )
+
+    def _barang_baru(self, nama):
+        return Barang.objects.create(
+            penjual=self.penjual, nama=nama, kategori=Barang.BUKU,
+            jenis=Barang.JUAL, kondisi=Barang.BAIK, harga=1000,
+            foto='barang_photos/x.jpg',
+        )
+
+    def test_minat_pada_barang_selesai_tidak_menghabiskan_kuota(self):
+        for index in range(3):
+            barang = self._barang_baru(f'Selesai {index}')
+            MinatBarang.objects.create(barang=barang, pembeli=self.pembeli)
+            barang.status = Barang.SELESAI
+            barang.save(update_fields=['status'])
+        self.client.force_login(self.pembeli)
+
+        self.client.post(reverse('minat:tandai_minat', args=[self.barang.pk]))
+
+        self.assertTrue(MinatBarang.objects.filter(
+            barang=self.barang, pembeli=self.pembeli).exists())
+
+    def test_minat_dengan_transaksi_disetujui_tidak_bisa_dibatalkan(self):
+        MinatBarang.objects.create(barang=self.barang, pembeli=self.pembeli)
+        Transaksi.objects.create(
+            barang=self.barang, pembeli=self.pembeli, status=Transaksi.DISETUJUI)
+        self.barang.status = Barang.DALAM_PROSES
+        self.barang.save(update_fields=['status'])
+        self.client.force_login(self.pembeli)
+
+        self.client.post(reverse('minat:batalkan_minat', args=[self.barang.pk]))
+
+        self.assertTrue(MinatBarang.objects.filter(
+            barang=self.barang, pembeli=self.pembeli).exists())
+        response = self.client.get(reverse('minat:daftar_peminat'))
+        self.assertNotContains(response, 'Batalkan Minat')
+        self.assertContains(response, 'Kelola di Transaksi')
+
+    def test_minat_setelah_transaksi_dibatalkan_bisa_dibatalkan(self):
+        MinatBarang.objects.create(barang=self.barang, pembeli=self.pembeli)
+        Transaksi.objects.create(
+            barang=self.barang, pembeli=self.pembeli, status=Transaksi.DIBATALKAN)
+        self.client.force_login(self.pembeli)
+
+        self.client.post(reverse('minat:batalkan_minat', args=[self.barang.pk]))
+
+        self.assertFalse(MinatBarang.objects.filter(
+            barang=self.barang, pembeli=self.pembeli).exists())
+
+    def test_pengajuan_menunggu_memberi_petunjuk_ke_transaksi(self):
+        minat = MinatBarang.objects.create(barang=self.barang, pembeli=self.pembeli)
+        Transaksi.objects.create(
+            barang=self.barang, pembeli=self.pembeli_lain, status=Transaksi.MENUNGGU)
+        self.client.force_login(self.penjual)
+
+        response = self.client.get(reverse('minat:daftar_peminat'))
+        self.assertNotContains(response, 'Pilih &amp; Proses')
+        self.assertContains(response, 'Ada pengajuan lain di Transaksi')
+
+        response = self.client.post(
+            reverse('minat:proses_transaksi', args=[minat.pk]), follow=True)
+        self.assertContains(response, 'pembeli-lain')
+        self.assertContains(response, 'menunggu konfirmasi')
