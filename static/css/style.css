@@ -723,6 +723,156 @@ ol {
     font-family: var(--font-body);
 }
 
+/* =========================================
+   BERANDA — SEARCH BAR & BARU DI BAKARA
+   ========================================= */
+
+.home-search-section {
+    background-color: var(--color-surface);
+    padding: 20px 0 4px;
+}
+
+.home-search-box {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    background: #f8f9fa;
+    border: 1px solid #e8ecf0;
+    border-radius: 999px;
+    padding: 12px 18px;
+}
+
+.home-search-icon {
+    color: #5a6b7c;
+    flex-shrink: 0;
+}
+
+.home-search-input {
+    border: none;
+    background: transparent;
+    outline: none;
+    width: 100%;
+    font-size: 0.95rem;
+    color: #1b2d45;
+}
+
+.home-search-clear {
+    border: none;
+    background: #e8ecf0;
+    color: #1b2d45;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    cursor: pointer;
+    font-weight: 700;
+    line-height: 1;
+    flex-shrink: 0;
+}
+
+.home-latest-section {
+    padding: 32px 0 48px;
+    min-height: 60vh;
+}
+
+.home-latest-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 18px;
+    gap: 12px;
+}
+
+.home-latest-header h2 {
+    margin: 0;
+    font-size: 1.35rem;
+    font-weight: 800;
+    color: #1b2d45;
+}
+
+.home-see-all {
+    font-weight: 700;
+    color: #1b2d45;
+    text-decoration: none;
+    font-size: 0.95rem;
+}
+
+.home-see-all:hover {
+    text-decoration: underline;
+}
+
+.home-items-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 16px;
+}
+
+.home-item-card {
+    display: flex;
+    flex-direction: column;
+    text-decoration: none;
+    color: inherit;
+    background: #fff;
+    border: 1px solid #e8ecf0;
+    border-radius: 16px;
+    overflow: hidden;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.home-item-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(27, 45, 69, 0.08);
+}
+
+.home-item-thumb {
+    width: 100%;
+    height: 170px;
+    object-fit: cover;
+    background: #fdf6e7;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #5a6b7c;
+    font-size: 0.85rem;
+}
+
+.home-item-body {
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.home-item-badge {
+    align-self: flex-start;
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: rgba(27, 45, 69, 0.08);
+    color: #1b2d45;
+}
+
+.home-item-title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    color: #1b2d45;
+}
+
+.home-item-price {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 800;
+    color: #1b2d45;
+}
+
+.home-item-meta {
+    margin: 0;
+    font-size: 0.8rem;
+    color: #5a6b7c;
+}
+
 
 /* =========================================
    FOOTER
