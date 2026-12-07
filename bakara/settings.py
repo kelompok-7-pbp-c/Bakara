@@ -51,6 +51,7 @@ INSTALLED_APPS = [
     'transaksi',
     'review',
     'rest_framework',
+    
 ]
 
 MIDDLEWARE = [
