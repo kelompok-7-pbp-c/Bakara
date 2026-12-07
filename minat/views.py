@@ -1,27 +1,18 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
-from django.db.models import Exists, OuterRef, Subquery
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from katalog.models import Barang
 from transaksi.models import Transaksi
 from .models import MinatBarang
-
-
-def _daftar_minat_aktif():
-    """Minat pada barang aktif yang belum pernah menyelesaikan transaksi."""
-    transaksi_selesai = Transaksi.objects.filter(
-        barang_id=OuterRef('barang_id'),
-        pembeli_id=OuterRef('pembeli_id'),
-        status=Transaksi.SELESAI,
-    )
-    return MinatBarang.objects.filter(
-        barang__status__in=[Barang.TERSEDIA, Barang.DALAM_PROSES],
-    ).annotate(
-        transaksi_selesai=Exists(transaksi_selesai),
-    ).filter(transaksi_selesai=False)
+from .queries import (
+    PESAN_BATAL_DITOLAK,
+    daftar_minat_aktif,
+    pesan_transaksi_aktif_barang,
+    transaksi_aktif_pembeli,
+)
 
 
 @login_required(login_url='/auth/login/')
@@ -38,7 +29,7 @@ def tandai_minat(request, barang_id):
     # Minat baru hanya boleh dicatat saat barang masih tersedia.
     elif barang.status != Barang.TERSEDIA:
         messages.error(request, 'Barang ini sudah tidak tersedia.')
-    elif _daftar_minat_aktif().filter(pembeli=request.user).count() >= 3:
+    elif daftar_minat_aktif().filter(pembeli=request.user).count() >= 3:
         messages.error(
             request, 'Kamu tidak boleh meminati lebih dari 3 barang')
     elif MinatBarang.objects.filter(barang=barang, pembeli=request.user).exists():
@@ -69,7 +60,11 @@ def batalkan_minat(request, barang_id):
     minat = MinatBarang.objects.filter(
         barang=barang, pembeli=request.user).first()
 
-    if minat:
+    if minat and transaksi_aktif_pembeli(barang, request.user):
+        # Menghapus minat di sini akan meninggalkan transaksi menggantung dan
+        # barang tetap "dalam proses", jadi arahkan ke halaman Transaksi.
+        messages.error(request, PESAN_BATAL_DITOLAK)
+    elif minat:
         minat.delete()
         messages.success(request, 'Minat kamu berhasil dibatalkan.')
     else:
@@ -80,39 +75,15 @@ def batalkan_minat(request, barang_id):
 @login_required(login_url='/auth/login/')
 def daftar_peminat(request):
     """Tampilkan minat pengguna sebagai pembeli dan sebagai penjual."""
-    # Ambil status transaksi paling baru untuk setiap pasangan barang-pembeli.
-    status_transaksi_terakhir = Transaksi.objects.filter(
-        barang_id=OuterRef('barang_id'),
-        pembeli_id=OuterRef('pembeli_id'),
-    ).order_by('-dibuat_pada').values('status')[:1]
-    # Pemeriksaan ini dipakai untuk menyembunyikan minat yang transaksinya selesai.
-    transaksi_selesai = Transaksi.objects.filter(
-        barang_id=OuterRef('barang_id'),
-        pembeli_id=OuterRef('pembeli_id'),
-        status=Transaksi.SELESAI,
-    )
-
     # Daftar barang yang diminati oleh pengguna saat ini sebagai pembeli.
-    minat_saya = MinatBarang.objects.filter(
+    minat_saya = daftar_minat_aktif().filter(
         pembeli=request.user,
-        barang__status__in=[Barang.TERSEDIA, Barang.DALAM_PROSES],
-    ).select_related(
-        'barang', 'barang__penjual', 'barang__penjual__profile'
-    ).annotate(
-        transaksi_status=Subquery(status_transaksi_terakhir),
-        transaksi_selesai=Exists(transaksi_selesai),
-    ).filter(transaksi_selesai=False)
+    ).select_related('barang', 'barang__penjual', 'barang__penjual__profile')
 
     # Daftar pengguna yang tertarik pada barang milik pengguna saat ini.
-    peminat_barang_saya = MinatBarang.objects.filter(
+    peminat_barang_saya = daftar_minat_aktif().filter(
         barang__penjual=request.user,
-        barang__status__in=[Barang.TERSEDIA, Barang.DALAM_PROSES],
-    ).select_related(
-        'barang', 'pembeli', 'pembeli__profile'
-    ).annotate(
-        transaksi_status=Subquery(status_transaksi_terakhir),
-        transaksi_selesai=Exists(transaksi_selesai),
-    ).filter(transaksi_selesai=False)
+    ).select_related('barang', 'pembeli', 'pembeli__profile')
 
     # select_related pada kedua query mengambil data relasi lebih efisien.
     # Kedua daftar dikirim agar template dapat menampilkan sisi pembeli/penjual.
@@ -143,13 +114,10 @@ def proses_transaksi(request, minat_id):
         if barang.status != Barang.TERSEDIA:
             messages.error(
                 request, 'Barang ini sudah diproses atau tidak tersedia.')
-        # Cegah transaksi baru jika barang sudah memiliki transaksi aktif.
-        elif Transaksi.objects.filter(
-            barang=barang,
-            status__in=[Transaksi.MENUNGGU, Transaksi.DISETUJUI],
-        ).exists():
-            messages.info(
-                request, 'Barang ini sudah memiliki transaksi aktif.')
+        # Cegah transaksi baru jika barang sudah memiliki transaksi aktif, dan
+        # beri tahu penjual apa yang harus dilakukan lebih dulu.
+        elif (pesan := pesan_transaksi_aktif_barang(barang)):
+            messages.error(request, pesan)
         else:
             # Penjual memilih peminat ini: buat transaksi dengan status disetujui.
             Transaksi.objects.create(

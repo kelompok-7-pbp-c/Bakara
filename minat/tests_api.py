@@ -19,8 +19,8 @@ class MinatAPITest(APITestCase):
         self.penjual = User.objects.create_user(username='penjual_api', password='password-api')
         self.pembeli = User.objects.create_user(username='pembeli_api', password='password-api')
         self.lain = User.objects.create_user(username='lain_api', password='password-api')
-        Profile.objects.create(user=self.penjual, full_name='Nama Penjual', whatsapp='08123456789', line_id='penjual-line')
-        Profile.objects.create(user=self.pembeli, full_name='Nama Pembeli', whatsapp='08111111111', line_id='pembeli-line')
+        Profile.objects.update_or_create(user=self.penjual, defaults=dict(full_name='Nama Penjual', whatsapp='08123456789', line_id='penjual-line'))
+        Profile.objects.update_or_create(user=self.pembeli, defaults=dict(full_name='Nama Pembeli', whatsapp='08111111111', line_id='pembeli-line'))
         self.barang = Barang.objects.create(
             penjual=self.penjual, nama='Buku API', kategori=Barang.BUKU,
             jenis=Barang.JUAL, kondisi=Barang.BAIK, harga=25000, foto='buku.jpg',
@@ -92,3 +92,39 @@ class MinatAPITest(APITestCase):
         detail = reverse('minat_api:minat-detail', args=[uuid.uuid4()])
         self.assertEqual(self.client.get(detail).status_code, status.HTTP_404_NOT_FOUND)
         self.assertEqual(self.client.delete(self.list_url).status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
+
+    def test_list_exposes_status_flags_for_mobile(self):
+        minat = MinatBarang.objects.create(barang=self.barang, pembeli=self.pembeli)
+        MinatBarang.objects.create(barang=self.barang, pembeli=self.lain)
+        self.client.force_authenticate(self.penjual)
+        data = self.client.get(self.list_url, {'peran': 'penjual'}).data['minat']
+        self.assertTrue(all(item['bisa_diproses'] for item in data))
+        self.assertEqual(data[0]['barang_status'], Barang.TERSEDIA)
+
+        self.client.post(reverse('minat_api:minat-proses-transaksi', args=[minat.pk]))
+        data = self.client.get(self.list_url, {'peran': 'penjual'}).data['minat']
+        self.assertFalse(any(item['bisa_diproses'] for item in data))
+        terpilih = next(item for item in data if item['id'] == str(minat.pk))
+        self.assertEqual(terpilih['transaksi_status'], Transaksi.DISETUJUI)
+
+        self.client.force_authenticate(self.pembeli)
+        data = self.client.get(self.list_url, {'peran': 'pembeli'}).data['minat']
+        self.assertFalse(data[0]['bisa_dibatalkan'])
+        self.assertFalse(data[0]['bisa_diproses'])
+
+    def test_delete_rejected_while_transaction_active(self):
+        minat = MinatBarang.objects.create(barang=self.barang, pembeli=self.pembeli)
+        Transaksi.objects.create(barang=self.barang, pembeli=self.pembeli, status=Transaksi.DISETUJUI)
+        self.client.force_authenticate(self.pembeli)
+        response = self.client.delete(reverse('minat_api:minat-detail', args=[minat.pk]))
+        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+        self.assertTrue(MinatBarang.objects.filter(pk=minat.pk).exists())
+
+    def test_process_conflict_explains_pending_request(self):
+        minat = MinatBarang.objects.create(barang=self.barang, pembeli=self.pembeli)
+        Transaksi.objects.create(barang=self.barang, pembeli=self.lain, status=Transaksi.MENUNGGU)
+        self.client.force_authenticate(self.penjual)
+        response = self.client.post(reverse('minat_api:minat-proses-transaksi', args=[minat.pk]))
+        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+        self.assertIn('lain_api', response.data['detail'])
+        self.assertIn('Transaksi', response.data['detail'])
