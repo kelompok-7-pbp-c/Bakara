@@ -948,9 +948,9 @@ ol {
 
 
 /* =========================================
-   RESPONSIVE — MOBILE (max-width: 768px)
+   RESPONSIVE — TABLET & MOBILE NAV (max-width: 992px)
    ========================================= */
-@media (max-width: 768px) {
+@media (max-width: 992px) {
     .nav-toggle-label {
         display: flex;
         order:   10;
@@ -2609,7 +2609,7 @@ textarea.form-input {
     outline-offset: 3px;
 }
 
-@media (max-width: 800px) {
+@media (max-width: 900px) {
     .privacy-layout,
     .info-layout {
         grid-template-columns: 1fr;
@@ -2871,6 +2871,41 @@ textarea.form-input {
 }
 
 @media (max-width: 600px) {
+    .privacy-page,
+    .info-page {
+        padding: var(--spacing-xl) 0;
+    }
+
+    .privacy-header,
+    .info-header {
+        margin-bottom: var(--spacing-lg);
+    }
+
+    .privacy-toc,
+    .privacy-content,
+    .info-toc,
+    .info-content {
+        padding: var(--spacing-md);
+        overflow-wrap: break-word;
+        word-break: break-word;
+    }
+
+    .privacy-content h2,
+    .info-content h2 {
+        font-size: 18px;
+    }
+
+    .privacy-content section + section,
+    .info-content section + section {
+        margin-top: var(--spacing-lg);
+        padding-top: var(--spacing-lg);
+    }
+
+    .notif-row {
+        padding: 14px;
+        gap: 12px;
+    }
+
     .help-quick-links {
         flex-direction: column;
         align-items: stretch;
@@ -2882,5 +2917,30 @@ textarea.form-input {
 
     .help-faq-item {
         padding: 12px;
+    }
+}
+
+@media (max-width: 480px) {
+    .site-header .container {
+        gap: var(--spacing-sm);
+    }
+
+    .brand-logo {
+        height: 32px;
+    }
+
+    .nav-actions {
+        gap: 6px;
+    }
+
+    .btn-nav-primary {
+        padding: 6px 12px;
+        font-size: 13px;
+    }
+
+    .nav-avatar {
+        width: 32px;
+        height: 32px;
+        font-size: 12px;
     }
 }
