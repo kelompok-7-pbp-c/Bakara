@@ -1,7 +1,7 @@
 from django.urls import path
 from main.views import (
     show_beranda,
-    show_transaksi, show_profil, show_tentang, show_kebijakan_privasi,
+    show_profil, show_tentang, show_kebijakan_privasi,
     show_bantuan, show_notifikasi,
 )
 
