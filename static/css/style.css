@@ -2062,6 +2062,57 @@ textarea.form-input {
     box-shadow: 0 1px 3px rgba(30, 58, 95, 0.18);
 }
 
+.transaksi-search-wrap {
+    position: relative;
+    flex: 1;
+    min-width: 210px;
+    display: flex;
+    align-items: center;
+}
+
+.transaksi-search-icon {
+    position: absolute;
+    left: 12px;
+    color: var(--color-secondary, #5B7EA6);
+    pointer-events: none;
+}
+
+.transaksi-search-input {
+    width: 100%;
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--color-primary, #1E3A5F);
+    background-color: var(--color-bg, #F7F9FC);
+    border: 1.5px solid var(--color-border, #E2E8F0);
+    border-radius: var(--radius-pill, 50px);
+    padding: 8px 34px 8px 36px;
+    transition: border-color var(--transition-fast, 0.15s ease),
+                background-color var(--transition-fast, 0.15s ease);
+}
+
+.transaksi-search-input:focus {
+    outline: none;
+    border-color: var(--color-secondary, #5B7EA6);
+    background-color: var(--color-surface, #ffffff);
+}
+
+.transaksi-search-clear {
+    position: absolute;
+    right: 10px;
+    width: 20px;
+    height: 20px;
+    border: none;
+    border-radius: 50%;
+    background: var(--color-border, #E2E8F0);
+    color: var(--color-primary, #1E3A5F);
+    font-size: 14px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+
 .transaksi-status-control {
     display: inline-flex;
     align-items: center;
@@ -2117,6 +2168,11 @@ textarea.form-input {
         flex: 1;
         text-align: center;
         padding: 7px 10px;
+    }
+
+    .transaksi-search-wrap {
+        width: 100%;
+        min-width: 0;
     }
 
     .transaksi-status-control {
