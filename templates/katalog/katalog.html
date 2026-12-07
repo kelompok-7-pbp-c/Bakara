@@ -141,7 +141,7 @@
             {% if not user.barang_listing.exists %}
             <div class="katalog-cta-bar">
                 <p>Punya barang yang tidak terpakai? Bagikan ke sesama mahasiswa UI!</p>
-                <a href="{% url 'katalog:tambah_barang' %}" class="btn btn-primary btn-open-modal-tambah" id="btn-open-modal-cta" role="button" onclick="if(window.openTambahBarangModal){ window.openTambahBarangModal(event); }"></a>>
+                <a href="{% url 'katalog:tambah_barang' %}" class="btn btn-primary btn-open-modal-tambah" id="btn-open-modal-cta" role="button" onclick="if(window.openTambahBarangModal){ window.openTambahBarangModal(event); }">
                     + Upload Barang
                 </a>
             </div>
@@ -256,7 +256,7 @@
 <script>
     window.KATALOG_JSON_URL = "{% url 'katalog:katalog_json' %}";
 </script>
-<script src="{% static 'js/katalog.js' %}?v=1.1"></script>
+<script src="{% static 'js/katalog.js' %}?v=1.2"></script>
 {% endblock script %}
 
 {% endblock content %}
