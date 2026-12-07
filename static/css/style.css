@@ -193,14 +193,8 @@ ol {
 .nav-actions {
     display:     flex;
     align-items: center;
-    gap:         12px;
+    gap:         var(--spacing-md);
     flex-shrink: 0;
-}
-
-.nav-logout-form {
-    margin:      0;
-    display:     flex;
-    align-items: center;
 }
 
 /* Avatar / Profile Button */
@@ -213,7 +207,6 @@ ol {
     display:         flex;
     align-items:     center;
     justify-content: center;
-    flex-shrink:     0;
     font-size:       13px;
     font-weight:     600;
     font-family:     var(--font-heading);
@@ -237,17 +230,10 @@ ol {
 .btn-nav-primary {
     background-color: var(--color-accent-gold);
     color:            var(--color-primary);
-    border:           none;
     padding:          8px 20px;
     border-radius:    var(--radius-pill);
-    display:          inline-flex;
-    align-items:      center;
-    justify-content:  center;
     font-weight:      600;
     font-size:        14px;
-    line-height:      1.2;
-    white-space:      nowrap;
-    cursor:           pointer;
     transition:       background-color var(--transition-fast),
                       transform var(--transition-fast);
 }
@@ -2029,10 +2015,12 @@ textarea.form-input {
 
 .transaksi-filter-bar {
     display: flex;
+    align-items: center;
+    justify-content: space-between;
     flex-wrap: wrap;
-    gap: 12px;
+    gap: 12px 16px;
     margin-bottom: var(--spacing-lg, 24px);
-    padding: 12px;
+    padding: 10px 14px;
     background: var(--color-surface, #ffffff);
     border: 1px solid var(--color-border, #E2E8F0);
     border-radius: var(--radius-md, 12px);
@@ -2040,31 +2028,104 @@ textarea.form-input {
 }
 
 .filter-group {
-    display: flex;
-    gap: 8px;
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    background: var(--color-bg, #F7F9FC);
+    border-radius: var(--radius-pill, 50px);
 }
 
 .filter-btn {
     font-family: inherit;
-    padding: 6px 16px;
+    padding: 7px 16px;
     border-radius: var(--radius-pill, 50px);
-    border: 1px solid var(--color-border, #E2E8F0);
+    border: none;
     background: transparent;
     font-size: 13px;
     font-weight: 600;
     color: var(--color-secondary, #5B7EA6);
     cursor: pointer;
-    transition: var(--transition-base, 0.25s ease);
+    transition: background var(--transition-fast, 0.15s ease),
+                color var(--transition-fast, 0.15s ease),
+                box-shadow var(--transition-fast, 0.15s ease);
 }
 
 .filter-btn:hover {
-    background: #f1f5f9;
+    color: var(--color-primary, #1E3A5F);
 }
 
 .filter-btn.active {
     background: var(--color-primary, #1E3A5F);
     color: #ffffff;
-    border-color: var(--color-primary, #1E3A5F);
+    box-shadow: 0 1px 3px rgba(30, 58, 95, 0.18);
+}
+
+.transaksi-status-control {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.transaksi-status-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-secondary, #5B7EA6);
+    white-space: nowrap;
+}
+
+.transaksi-status-select {
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-primary, #1E3A5F);
+    background-color: var(--color-bg, #F7F9FC);
+    border: 1.5px solid var(--color-border, #E2E8F0);
+    border-radius: var(--radius-pill, 50px);
+    padding: 8px 34px 8px 14px;
+    cursor: pointer;
+    appearance: none;
+    -webkit-appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235B7EA6' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    background-size: 15px;
+    transition: border-color var(--transition-fast, 0.15s ease),
+                background-color var(--transition-fast, 0.15s ease);
+}
+
+.transaksi-status-select:hover,
+.transaksi-status-select:focus {
+    outline: none;
+    border-color: var(--color-secondary, #5B7EA6);
+    background-color: var(--color-surface, #ffffff);
+}
+
+@media (max-width: 640px) {
+    .transaksi-filter-bar {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .filter-group {
+        width: 100%;
+        justify-content: space-between;
+    }
+
+    .filter-btn {
+        flex: 1;
+        text-align: center;
+        padding: 7px 10px;
+    }
+
+    .transaksi-status-control {
+        width: 100%;
+    }
+
+    .transaksi-status-select {
+        flex: 1;
+    }
 }
 
 .transaksi-grid {
@@ -2645,7 +2706,6 @@ textarea.form-input {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    flex-shrink: 0;
     width: 36px;
     height: 36px;
     border: none;
