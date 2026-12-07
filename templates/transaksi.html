@@ -13,21 +13,10 @@
         </header>
 
         <div class="transaksi-filter-bar">
-            <div class="filter-group" role="tablist" aria-label="Filter peran transaksi">
+            <div class="filter-group">
                 <button type="button" class="filter-btn active" data-filter="all">Semua</button>
                 <button type="button" class="filter-btn" data-filter="permintaan">Permintaan Saya</button>
                 <button type="button" class="filter-btn" data-filter="barang_saya">Barang Saya</button>
-            </div>
-
-            <div class="transaksi-status-control">
-                <label for="trx-status-select" class="transaksi-status-label">Status</label>
-                <select id="trx-status-select" class="transaksi-status-select" aria-label="Filter status transaksi">
-                    <option value="semua" selected>Semua Status</option>
-                    <option value="menunggu">Menunggu</option>
-                    <option value="disetujui">Dalam Proses</option>
-                    <option value="selesai">Selesai</option>
-                    <option value="dibatalkan,ditolak">Batal / Ditolak</option>
-                </select>
             </div>
         </div>
 
@@ -53,7 +42,6 @@
     const CSRF_TOKEN = "{{ csrf_token }}";
     let allTransactions = [];
     let currentFilter = 'all';
-    let currentStatusFilter = 'semua';
 
     const REVIEW_PAGE_URL = "{% url 'review:show_review' %}"; 
 
@@ -61,8 +49,7 @@
     const trxError = document.getElementById('trx-error');
     const trxEmpty = document.getElementById('trx-empty');
     const trxContainer = document.getElementById('trx-container');
-    const filterButtons = document.querySelectorAll('.filter-btn[data-filter]');
-    const statusSelect = document.getElementById('trx-status-select');
+    const filterButtons = document.querySelectorAll('.filter-btn');
 
     function escapeHtml(value) {
         return String(value ?? '')
@@ -105,12 +92,12 @@
         if (item.is_penjual) {
             if (item.status === 'menunggu') {
                 actionsHtml += `
-                    <form method="post" action="${changeStatusUrl}">
+                    <form method="post" action="${changeStatusUrl}" onsubmit="return confirm('Setujui pengajuan transaksi ini? Barang akan ditandai dalam proses serah terima.');">
                         <input type="hidden" name="csrfmiddlewaretoken" value="${CSRF_TOKEN}">
                         <input type="hidden" name="aksi" value="setujui">
                         <button type="submit" class="btn-action btn-approve">Setujui</button>
                     </form>
-                    <form method="post" action="${changeStatusUrl}">
+                    <form method="post" action="${changeStatusUrl}" onsubmit="return confirm('Yakin ingin menolak pengajuan transaksi ini?');">
                         <input type="hidden" name="csrfmiddlewaretoken" value="${CSRF_TOKEN}">
                         <input type="hidden" name="aksi" value="tolak">
                         <button type="submit" class="btn-action btn-reject">Tolak</button>
@@ -118,7 +105,7 @@
                 `;
             } else if (item.status === 'disetujui') {
                 actionsHtml += `
-                    <form method="post" action="${changeStatusUrl}">
+                    <form method="post" action="${changeStatusUrl}" onsubmit="return confirm('Tandai transaksi ini sudah selesai?');">
                         <input type="hidden" name="csrfmiddlewaretoken" value="${CSRF_TOKEN}">
                         <input type="hidden" name="aksi" value="selesai">
                         <button type="submit" class="btn-action btn-complete">Tandai Selesai</button>
@@ -191,16 +178,9 @@
 
     function renderTransactions() {
         const filtered = allTransactions.filter(item => {
-            const matchPeran =
-                currentFilter === 'permintaan' ? !item.is_penjual :
-                currentFilter === 'barang_saya' ? item.is_penjual :
-                true;
-
-            if (!matchPeran) return false;
-
-            if (currentStatusFilter === 'semua') return true;
-            const allowedStatuses = currentStatusFilter.split(',');
-            return allowedStatuses.includes(item.status);
+            if (currentFilter === 'permintaan') return !item.is_penjual;
+            if (currentFilter === 'barang_saya') return item.is_penjual;
+            return true;
         });
 
         trxContainer.innerHTML = '';
@@ -238,11 +218,6 @@
             currentFilter = btn.dataset.filter;
             renderTransactions();
         });
-    });
-
-    statusSelect.addEventListener('change', () => {
-        currentStatusFilter = statusSelect.value;
-        renderTransactions();
     });
 
     loadTransactions();
