@@ -1,0 +1,137 @@
+{% extends 'base.html' %}
+
+{% block title %}Notifikasi - Bakara{% endblock title %}
+{% block meta_description %}Pantau notifikasi transaksi dan peminat barangmu di Bakara.{% endblock meta_description %}
+
+{% block content %}
+<main class="transaksi-section notif-page">
+    <div class="container notif-container">
+        <header class="transaksi-header">
+            <h1 class="transaksi-title">Notifikasi</h1>
+            <p class="transaksi-subtitle">Pantau pengajuan transaksi dan peminat barangmu secara langsung.</p>
+        </header>
+
+        {% if not user.is_authenticated %}
+            <div class="notif-panel notif-guest">
+                <div class="notif-guest-icon" aria-hidden="true">
+                    <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                        <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+                    </svg>
+                </div>
+                <p class="notif-guest-text">
+                    Masuk terlebih dahulu untuk melihat notifikasi transaksi dan peminat barangmu.
+                </p>
+                <a href="{% url 'authentication:login' %}" class="btn btn-primary">Ke Halaman Masuk</a>
+            </div>
+        {% else %}
+            <div class="notif-panel">
+                <div id="notif-page-loading" class="notif-empty">Memuat notifikasi...</div>
+                <div id="notif-page-empty" class="notif-empty hide">Belum ada notifikasi aktif.</div>
+                <div id="notif-page-error" class="notif-empty hide">Gagal memuat notifikasi. Silakan muat ulang halaman.</div>
+                <div id="notif-page-list" class="notif-page-list hide"></div>
+            </div>
+        {% endif %}
+    </div>
+</main>
+
+{% if user.is_authenticated %}
+<script>
+    (async function () {
+        const loadingEl = document.getElementById('notif-page-loading');
+        const emptyEl = document.getElementById('notif-page-empty');
+        const errorEl = document.getElementById('notif-page-error');
+        const listEl = document.getElementById('notif-page-list');
+
+        const TRANSAKSI_URL = "{% url 'transaksi:show_transaction' %}";
+        const MINAT_URL = "{% url 'minat:daftar_peminat' %}";
+
+        function esc(val) {
+            return String(val ?? '')
+                .replaceAll('&', '&amp;')
+                .replaceAll('<', '&lt;')
+                .replaceAll('>', '&gt;')
+                .replaceAll('"', '&quot;')
+                .replaceAll("'", '&#39;');
+        }
+
+        function setState({ loading = false, empty = false, error = false, list = false }) {
+            loadingEl.classList.toggle('hide', !loading);
+            emptyEl.classList.toggle('hide', !empty);
+            errorEl.classList.toggle('hide', !error);
+            listEl.classList.toggle('hide', !list);
+        }
+
+        try {
+            const [trxRes, minatRes] = await Promise.all([
+                fetch('/api/v1/transaksi/', { headers: { Accept: 'application/json' } }),
+                fetch('/api/v1/minat/?peran=penjual', { headers: { Accept: 'application/json' } }),
+            ]);
+
+            if (!trxRes.ok && !minatRes.ok) throw new Error('API error');
+
+            const trxData = trxRes.ok ? await trxRes.json() : { transaksi: [] };
+            const minatData = minatRes.ok ? await minatRes.json() : { minat: [] };
+
+            const items = [];
+
+            (trxData.transaksi || []).forEach(t => {
+                if (t.status === 'menunggu') {
+                    items.push({
+                        iconClass: 'notif-icon-amber',
+                        iconSvg: '<circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 15"></polyline>',
+                        title: t.is_penjual ? 'Pengajuan Transaksi Baru' : 'Menunggu Konfirmasi Penjual',
+                        subtitle: `${t.barang_nama} • ${t.partner_name}`,
+                        href: TRANSAKSI_URL,
+                    });
+                } else if (t.status === 'disetujui') {
+                    items.push({
+                        iconClass: 'notif-icon-blue',
+                        iconSvg: '<rect x="1" y="3" width="15" height="13"></rect><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"></polygon><circle cx="5.5" cy="18.5" r="2.5"></circle><circle cx="18.5" cy="18.5" r="2.5"></circle>',
+                        title: 'Transaksi Dalam Proses',
+                        subtitle: `${t.barang_nama} • ${t.partner_name}`,
+                        href: TRANSAKSI_URL,
+                    });
+                }
+            });
+
+            (minatData.minat || []).forEach(m => {
+                if (m.barang_status !== 'selesai') {
+                    items.push({
+                        iconClass: 'notif-icon-green',
+                        iconSvg: '<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>',
+                        title: `Peminat Barang: ${m.barang_nama}`,
+                        subtitle: `${m.nama_kontak || m.pembeli_username} tertarik pada barangmu`,
+                        href: MINAT_URL,
+                    });
+                }
+            });
+
+            if (items.length === 0) {
+                setState({ empty: true });
+                return;
+            }
+
+            listEl.innerHTML = items.map(item => `
+                <a href="${item.href}" class="notif-row">
+                    <div class="notif-row-icon ${item.iconClass}" aria-hidden="true">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            ${item.iconSvg}
+                        </svg>
+                    </div>
+                    <div class="notif-row-body">
+                        <div class="notif-row-title">${esc(item.title)}</div>
+                        <p class="notif-row-sub">${esc(item.subtitle)}</p>
+                    </div>
+                    <span class="notif-row-arrow" aria-hidden="true">›</span>
+                </a>
+            `).join('');
+
+            setState({ list: true });
+        } catch (_) {
+            setState({ error: true });
+        }
+    })();
+</script>
+{% endif %}
+{% endblock content %}

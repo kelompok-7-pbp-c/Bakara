@@ -88,6 +88,8 @@ body {
     color:            var(--color-primary);
     line-height:      1.6;
     min-height:       100vh;
+    display:          flex;
+    flex-direction:   column;
 }
 
 h1, h2, h3, h4, h5, h6 {
@@ -881,7 +883,7 @@ ol {
     background-color: var(--color-surface);
     border-top:       1px solid var(--color-border);
     padding:          var(--spacing-xl) 0;
-    margin-top:       0;
+    margin-top:       auto;
     text-align:       center;
     color:            var(--color-secondary);
     font-size:        14px;
@@ -2618,6 +2620,156 @@ textarea.form-input {
     .info-toc {
         position: static;
     }
+}
+
+/* =========================================
+   NAVBAR LONCENG & HALAMAN NOTIFIKASI
+   ========================================= */
+
+.nav-notif-link {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border: none;
+    background: transparent;
+    color: var(--color-primary);
+    text-decoration: none;
+    border-radius: 50%;
+    transition: background var(--transition-fast);
+}
+
+.nav-notif-link:hover {
+    background: rgba(30, 58, 95, 0.08);
+}
+
+.nav-notif-badge {
+    position: absolute;
+    top: 1px;
+    right: 0;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: #dc2626;
+    color: #ffffff;
+    font-size: 0.68rem;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid #ffffff;
+    line-height: 1;
+}
+
+.notif-page {
+    flex: 1;
+}
+
+.notif-container {
+    max-width: 720px;
+}
+
+.notif-panel {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+}
+
+.notif-guest {
+    padding: 40px 24px;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+}
+
+.notif-guest-icon {
+    color: var(--color-primary);
+}
+
+.notif-guest-text {
+    margin: 0;
+    max-width: 380px;
+    font-size: 0.92rem;
+    color: var(--color-secondary);
+    line-height: 1.5;
+}
+
+.notif-empty {
+    padding: 40px 20px;
+    text-align: center;
+    color: var(--color-secondary);
+    font-size: 0.92rem;
+}
+
+.notif-page-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.notif-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 16px 20px;
+    text-decoration: none;
+    color: inherit;
+    border-bottom: 1px solid #f1f5f9;
+    transition: background var(--transition-fast);
+}
+
+.notif-row:last-child {
+    border-bottom: none;
+}
+
+.notif-row:hover {
+    background: var(--color-bg);
+}
+
+.notif-row-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.notif-icon-amber { background: rgba(217, 119, 6, 0.12); color: #d97706; }
+.notif-icon-blue  { background: rgba(37, 99, 235, 0.12); color: #2563eb; }
+.notif-icon-green { background: rgba(22, 163, 74, 0.12); color: #16a34a; }
+
+.notif-row-body {
+    flex: 1;
+    min-width: 0;
+}
+
+.notif-row-title {
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--color-primary);
+    margin-bottom: 2px;
+}
+
+.notif-row-sub {
+    margin: 0;
+    font-size: 0.84rem;
+    color: var(--color-secondary);
+    line-height: 1.4;
+}
+
+.notif-row-arrow {
+    font-size: 1.4rem;
+    color: var(--color-secondary);
+    line-height: 1;
+}
 
 /* ====================
    Halaman Bantuan
@@ -2731,5 +2883,4 @@ textarea.form-input {
     .help-faq-item {
         padding: 12px;
     }
-}
 }
