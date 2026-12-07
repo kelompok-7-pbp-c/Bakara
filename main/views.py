@@ -48,3 +48,9 @@ def show_bantuan(request):
         'brand_name': 'Bakara',
     }
     return render(request, 'bantuan.html', context)
+
+def show_notifikasi(request):
+    context = {
+        'brand_name': 'Bakara',
+    }
+    return render(request, 'notifikasi.html', context)

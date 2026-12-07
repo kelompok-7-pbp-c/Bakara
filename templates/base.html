@@ -47,6 +47,17 @@
 
             <!-- Action Icons -->
             <div class="nav-actions">
+                <!-- Ikon Lonceng Polos Tanpa Border → Langsung ke Halaman Notifikasi -->
+                <a href="{% url 'main:show_notifikasi' %}" class="nav-notif-link" aria-label="Notifikasi">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                        <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+                    </svg>
+                    {% if user.is_authenticated %}
+                        <span class="nav-notif-badge hide" id="nav-notif-badge">0</span>
+                    {% endif %}
+                </a>
+
                 {% if user.is_authenticated %}
                     <form action="{% url 'authentication:logout' %}" method="POST" class="nav-logout-form">
                         {% csrf_token %}
@@ -94,6 +105,38 @@
             <p class="footer-copy">&copy; 2026 {{ brand_name }}. Kelompok 7 PBP C</p>
         </div>
     </footer>
+
+    {% if user.is_authenticated %}
+    <script>
+        (async function () {
+            const badge = document.getElementById('nav-notif-badge');
+            if (!badge) return;
+            try {
+                const [trxRes, minatRes] = await Promise.all([
+                    fetch('/api/v1/transaksi/', { headers: { Accept: 'application/json' } }),
+                    fetch('/api/v1/minat/?peran=penjual', { headers: { Accept: 'application/json' } }),
+                ]);
+                const trxData = trxRes.ok ? await trxRes.json() : { transaksi: [] };
+                const minatData = minatRes.ok ? await minatRes.json() : { minat: [] };
+
+                const activeTrx = (trxData.transaksi || []).filter(
+                    t => t.status === 'menunggu' || t.status === 'disetujui'
+                ).length;
+                const activeMinat = (minatData.minat || []).filter(
+                    m => m.barang_status !== 'selesai'
+                ).length;
+
+                const total = activeTrx + activeMinat;
+                if (total > 0) {
+                    badge.textContent = total > 9 ? '9+' : String(total);
+                    badge.classList.remove('hide');
+                } else {
+                    badge.classList.add('hide');
+                }
+            } catch (_) {}
+        })();
+    </script>
+    {% endif %}
 
     {% block script %}{% endblock script %}
 </body>
