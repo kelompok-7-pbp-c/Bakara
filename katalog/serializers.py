@@ -2,6 +2,7 @@ from django.utils.html import strip_tags
 from PIL import Image
 from rest_framework import serializers
 from katalog.models import Barang
+from minat.models import MinatBarang
 
 
 class BarangSerializer(serializers.ModelSerializer):
@@ -14,6 +15,7 @@ class BarangSerializer(serializers.ModelSerializer):
     foto_url = serializers.SerializerMethodField()
     bisa_diedit = serializers.SerializerMethodField()
     bisa_dihapus = serializers.SerializerMethodField()
+    sudah_berminat = serializers.SerializerMethodField()
 
     class Meta:
         model = Barang
@@ -40,6 +42,7 @@ class BarangSerializer(serializers.ModelSerializer):
             'diperbarui_pada',
             'bisa_diedit',
             'bisa_dihapus',
+            'sudah_berminat',
         ]
         read_only_fields = ['id', 'penjual', 'status', 'dibuat_pada', 'diperbarui_pada']
 
@@ -103,7 +106,11 @@ class BarangSerializer(serializers.ModelSerializer):
         request = self.context.get('request')
         if request is None:
             return False
-        return obj.bisa_diedit_oleh(request.user)
+        return (
+            obj.bisa_diedit_oleh(request.user)
+            and obj.status == Barang.TERSEDIA
+            and not obj.punya_transaksi_terkunci()
+        )
 
     def get_bisa_dihapus(self, obj):
         request = self.context.get('request')
@@ -114,3 +121,11 @@ class BarangSerializer(serializers.ModelSerializer):
             and obj.status == Barang.TERSEDIA
             and not obj.punya_transaksi_terkunci()
         )
+
+    def get_sudah_berminat(self, obj):
+        request = self.context.get('request')
+        if request is None or not request.user.is_authenticated:
+            return False
+        if request.user == obj.penjual:
+            return False
+        return MinatBarang.objects.filter(barang=obj, pembeli=request.user).exists()

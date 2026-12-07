@@ -33,7 +33,12 @@ def barang_list(request):
         if status_barang:
             queryset = queryset.filter(status=status_barang)
         if penjual_id:
-            queryset = queryset.filter(penjual__id=penjual_id)
+            if not penjual_id.isdigit():
+                return Response(
+                    {'penjual': ['ID penjual tidak valid.']},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            queryset = queryset.filter(penjual__id=int(penjual_id))
 
         # Jika membuka katalog umum (tanpa filter status/penjual eksplisit),
         # sembunyikan barang SELESAI dan barang DALAM_PROSES milik orang lain
@@ -102,6 +107,14 @@ def barang_detail(request, barang_id):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     # Method PUT (ganti semua) atau PATCH (ubah sebagian field)
+    if barang.status != Barang.TERSEDIA or barang.punya_transaksi_terkunci():
+        return Response(
+            {
+                'detail': 'Barang tidak dapat diubah karena sedang dalam proses atau memiliki riwayat transaksi.'
+            },
+            status=status.HTTP_409_CONFLICT,
+        )
+
     serializer = BarangSerializer(
         barang,
         data=request.data,
