@@ -8,10 +8,30 @@ tidak kamu gunakan kepada sesama mahasiswa Universitas Indonesia.{% endblock met
 
 {% block content %}
 
-<!-- ===================== HERO SECTION ===================== -->
-<section class="hero" aria-label="Hero">
+<!-- ===================== SEARCH BAR ===================== -->
+<section class="home-search-section" aria-label="Pencarian cepat">
     <div class="container">
-        <!-- Left: Text Content -->
+        <div class="home-search-box">
+            <svg class="home-search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input
+                type="text"
+                id="home-search-input"
+                class="home-search-input"
+                placeholder="Cari Jaket Lab, Kalkulator..."
+                autocomplete="off"
+                aria-label="Cari barang di Bakara"
+            >
+            <button type="button" id="home-search-clear" class="home-search-clear hide" aria-label="Hapus pencarian">×</button>
+        </div>
+    </div>
+</section>
+
+<!-- ===================== HERO SECTION ===================== -->
+<section class="hero" id="home-hero" aria-label="Hero">
+    <div class="container">
         <div class="hero-content">
             <span class="hero-badge">Platform Berbagi Barang Khusus Mahasiswa UI</span>
 
@@ -28,7 +48,6 @@ tidak kamu gunakan kepada sesama mahasiswa Universitas Indonesia.{% endblock met
             </a>
         </div>
 
-        <!-- Right: Illustration -->
         <div class="hero-visual" aria-hidden="true">
             <img src="{% static 'img/hero-illustration.webp' %}" alt="Mahasiswa UI di depan gedung rektorat" width="480"
                 height="360">
@@ -36,33 +55,129 @@ tidak kamu gunakan kepada sesama mahasiswa Universitas Indonesia.{% endblock met
     </div>
 </section>
 
-<!-- ===================== BENEFITS BAR ===================== -->
-<div class="benefits-bar" aria-label="Keunggulan platform">
+<!-- ===================== BARU DI BAKARA / HASIL PENCARIAN ===================== -->
+<section class="home-latest-section" aria-label="Baru di Bakara">
     <div class="container">
-        <div class="benefit-item">
-            <div class="benefit-icon" aria-hidden="true">⚡</div>
-            <div class="benefit-label">
-                <strong>Mudah &amp; Cepat</strong>
-                <span>Proses transaksi simpel</span>
-            </div>
+        <div class="home-latest-header">
+            <h2 id="home-latest-title">Baru di Bakara</h2>
+            <a href="{% url 'katalog:show_katalog' %}" id="home-see-all" class="home-see-all">Lihat Semua →</a>
         </div>
 
-        <div class="benefit-item">
-            <div class="benefit-icon" aria-hidden="true">🤝</div>
-            <div class="benefit-label">
-                <strong>Terpercaya</strong>
-                <span>Sesama Mahasiswa UI</span>
-            </div>
-        </div>
-
-        <div class="benefit-item">
-            <div class="benefit-icon" aria-hidden="true">♻️</div>
-            <div class="benefit-label">
-                <strong>Berkelanjutan</strong>
-                <span>Untuk Lingkungan</span>
-            </div>
-        </div>
+        <div id="home-items-loading" class="state-box">Memuat barang terbaru...</div>
+        <div id="home-items-error" class="state-box hide">Gagal memuat barang. Silakan muat ulang halaman.</div>
+        <div id="home-items-empty" class="state-box hide">Belum ada barang yang cocok.</div>
+        <div id="home-items-grid" class="home-items-grid hide"></div>
     </div>
-</div>
+</section>
+
+<script>
+    const BARANG_API_URL = "{% url 'katalog_api:barang-list' %}";
+    const searchInput = document.getElementById('home-search-input');
+    const searchClear = document.getElementById('home-search-clear');
+    const heroSection = document.getElementById('home-hero');
+    const latestTitle = document.getElementById('home-latest-title');
+    const seeAllLink = document.getElementById('home-see-all');
+
+    const loadingBox = document.getElementById('home-items-loading');
+    const errorBox = document.getElementById('home-items-error');
+    const emptyBox = document.getElementById('home-items-empty');
+    const gridBox = document.getElementById('home-items-grid');
+
+    let abortController;
+    let debounceTimer;
+
+    function escapeHtml(value) {
+        return String(value ?? '')
+            .replaceAll('&', '&amp;')
+            .replaceAll('<', '&lt;')
+            .replaceAll('>', '&gt;')
+            .replaceAll('"', '&quot;')
+            .replaceAll("'", '&#39;');
+    }
+
+    function setSectionState({ loading = false, error = false, empty = false, grid = false }) {
+        loadingBox.classList.toggle('hide', !loading);
+        errorBox.classList.toggle('hide', !error);
+        emptyBox.classList.toggle('hide', !empty);
+        gridBox.classList.toggle('hide', !grid);
+    }
+
+    function buildCard(item) {
+        const a = document.createElement('a');
+        a.className = 'home-item-card';
+        a.href = `/katalog/${encodeURIComponent(item.id)}/`;
+
+        const thumb = item.foto_url
+            ? `<img class="home-item-thumb" src="${escapeHtml(item.foto_url)}" alt="${escapeHtml(item.nama)}">`
+            : `<div class="home-item-thumb">Tidak ada foto</div>`;
+
+        a.innerHTML = `
+            ${thumb}
+            <div class="home-item-body">
+                <span class="home-item-badge">${escapeHtml(item.jenis_label || item.jenis_display || item.jenis)}</span>
+                <h3 class="home-item-title">${escapeHtml(item.nama)}</h3>
+                <p class="home-item-price">${escapeHtml(item.harga_display)}</p>
+                <p class="home-item-meta">${escapeHtml(item.lokasi || 'Lokasi disepakati')} · @${escapeHtml(item.penjual_username)}</p>
+            </div>
+        `;
+        return a;
+    }
+
+    async function fetchHomeItems(query = '') {
+        if (abortController) abortController.abort();
+        abortController = new AbortController();
+
+        const isSearching = query.length > 0;
+        heroSection.classList.toggle('hide', isSearching);
+        seeAllLink.classList.toggle('hide', isSearching);
+        latestTitle.textContent = isSearching ? `Hasil Pencarian "${query}"` : 'Baru di Bakara';
+
+        setSectionState({ loading: true });
+
+        try {
+            const url = new URL(BARANG_API_URL, window.location.origin);
+            url.searchParams.set('sort', '-dibuat_pada');
+            if (isSearching) url.searchParams.set('search', query);
+
+            const response = await fetch(url, {
+                headers: { Accept: 'application/json' },
+                signal: abortController.signal,
+            });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+            const data = await response.json();
+            const items = isSearching ? data : data.slice(0, 6);
+
+            gridBox.replaceChildren(...items.map(buildCard));
+            if (items.length === 0) {
+                emptyBox.textContent = isSearching
+                    ? `Tidak ada barang yang cocok dengan "${query}".`
+                    : 'Belum ada barang di katalog.';
+                setSectionState({ empty: true });
+            } else {
+                setSectionState({ grid: true });
+            }
+        } catch (err) {
+            if (err.name === 'AbortError') return;
+            setSectionState({ error: true });
+        }
+    }
+
+    searchInput.addEventListener('input', () => {
+        const val = searchInput.value;
+        searchClear.classList.toggle('hide', val.length === 0);
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => fetchHomeItems(val.trim()), 350);
+    });
+
+    searchClear.addEventListener('click', () => {
+        searchInput.value = '';
+        searchClear.classList.add('hide');
+        clearTimeout(debounceTimer);
+        fetchHomeItems('');
+    });
+
+    fetchHomeItems('');
+</script>
 
 {% endblock content %}
