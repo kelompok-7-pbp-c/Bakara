@@ -15,8 +15,7 @@
                 {% else %}Perbarui informasi listing barangmu.{% endif %}
             </p>
 
-            <form method="post" enctype="multipart/form-data" novalidate
-                  onsubmit="if(this.dataset.submitting==='true'){event.preventDefault();return false;}this.dataset.submitting='true';var btn=this.querySelector('button[type=submit]');if(btn){btn.disabled=true;btn.textContent='Menyimpan...';}">
+            <form method="post" enctype="multipart/form-data" novalidate>
                 {% csrf_token %}
 
                 <!-- Nama Barang -->
@@ -86,7 +85,8 @@
 
                 <!-- Actions -->
                 <div class="form-actions">
-                    <button type="submit" class="btn btn-primary">
+                    <button type="submit" id="btn-submit-barang" class="btn btn-primary"
+                            data-default-text="{% if mode == 'tambah' %}Upload Barang{% else %}Simpan Perubahan{% endif %}">
                         {% if mode == 'tambah' %}Upload Barang{% else %}Simpan Perubahan{% endif %}
                     </button>
                     <a href="{% if mode == 'edit' %}{% url 'katalog:detail_barang' barang.pk %}{% else %}{% url 'katalog:show_katalog' %}{% endif %}"
@@ -96,4 +96,26 @@
         </div>
     </div>
 </div>
+
+<script>
+    (function () {
+        const form = document.querySelector('.form-card form');
+        const submitBtn = document.getElementById('btn-submit-barang');
+        if (!form || !submitBtn) return;
+
+        form.addEventListener('submit', function (e) {
+            if (submitBtn.disabled) {
+                e.preventDefault();
+                return;
+            }
+            submitBtn.disabled = true;
+            submitBtn.textContent = '{% if mode == "tambah" %}Mengunggah...{% else %}Menyimpan...{% endif %}';
+        });
+
+        window.addEventListener('pageshow', function () {
+            submitBtn.disabled = false;
+            submitBtn.textContent = submitBtn.dataset.defaultText;
+        });
+    })();
+</script>
 {% endblock content %}
