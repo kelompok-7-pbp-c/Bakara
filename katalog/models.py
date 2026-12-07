@@ -158,6 +158,14 @@ class Barang(models.Model):
             self.SELESAI: 'status-selesai',
         }.get(self.status, '')
 
+    def punya_transaksi_terkunci(self):
+        """True jika barang punya transaksi aktif (menunggu/disetujui) atau selesai."""
+        if not self.pk:
+            return False
+        return self.transaksi.filter(
+            status__in=['menunggu', 'disetujui', 'selesai']
+        ).exists()
+
     def bisa_diedit_oleh(self, user):
         if not user or not user.is_authenticated:
             return False

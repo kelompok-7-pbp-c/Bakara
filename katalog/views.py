@@ -163,6 +163,13 @@ def hapus_barang(request, pk):
         raise PermissionDenied(
             "Kamu tidak memiliki izin untuk menghapus barang ini.")
 
+    if barang.status != Barang.TERSEDIA or barang.punya_transaksi_terkunci():
+        messages.error(
+            request,
+            'Barang tidak dapat dihapus karena sedang dalam proses atau memiliki riwayat transaksi.'
+        )
+        return redirect('katalog:detail_barang', pk=barang.pk)
+
     nama_barang = barang.nama
     is_moderator = (request.user.is_staff or request.user.is_superuser) and request.user != barang.penjual
     barang.delete()

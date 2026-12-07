@@ -91,6 +91,13 @@ def barang_detail(request, barang_id):
         return Response(serializer.data)
 
     if request.method == 'DELETE':
+        if barang.status != Barang.TERSEDIA or barang.punya_transaksi_terkunci():
+            return Response(
+                {
+                    'detail': 'Barang tidak dapat dihapus karena sedang dalam proses atau memiliki riwayat transaksi.'
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
         barang.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -115,6 +122,14 @@ def barang_status(request, barang_id):
     permission = IsPenjualOrReadOnly()
     if not permission.has_object_permission(request, None, barang):
         raise PermissionDenied(permission.message)
+
+    if barang.status == Barang.DALAM_PROSES or barang.punya_transaksi_terkunci():
+        return Response(
+            {
+                'detail': 'Status barang tidak dapat diubah manual karena sedang dalam proses atau sudah memiliki transaksi.'
+            },
+            status=status.HTTP_409_CONFLICT,
+        )
 
     new_status = request.data.get('status', '').strip()
     valid_statuses = dict(Barang.STATUS_CHOICES).keys()

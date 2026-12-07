@@ -41,7 +41,7 @@ class BarangSerializer(serializers.ModelSerializer):
             'bisa_diedit',
             'bisa_dihapus',
         ]
-        read_only_fields = ['id', 'penjual', 'dibuat_pada', 'diperbarui_pada']
+        read_only_fields = ['id', 'penjual', 'status', 'dibuat_pada', 'diperbarui_pada']
 
     def validate_nama(self, value):
         value = strip_tags(value).strip()
@@ -109,4 +109,8 @@ class BarangSerializer(serializers.ModelSerializer):
         request = self.context.get('request')
         if request is None:
             return False
-        return obj.bisa_dihapus_oleh(request.user)
+        return (
+            obj.bisa_dihapus_oleh(request.user)
+            and obj.status == Barang.TERSEDIA
+            and not obj.punya_transaksi_terkunci()
+        )
