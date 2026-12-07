@@ -169,6 +169,8 @@ class TransaksiSerializer(serializers.ModelSerializer):
         return getattr(profile, 'line_id', '') or ''
 
     def get_sudah_diulas(self, obj):
+        if hasattr(obj, 'has_review'):
+            return bool(obj.has_review)
         return Review.objects.filter(transaksi=obj).exists()
 
     def get_bisa_disetujui(self, obj):

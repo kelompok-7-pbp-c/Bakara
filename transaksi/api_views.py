@@ -1,5 +1,5 @@
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication, TokenAuthentication
@@ -12,6 +12,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
 from katalog.models import Barang
+from review.models import Review
 from .models import Transaksi
 from .permissions import IsPembeliOrPenjual
 from .serializers import TransaksiSerializer
@@ -32,11 +33,17 @@ def transaksi_list(request):
                 'pembeli',
                 'pembeli__profile',
             )
+            .annotate(
+                has_review=Exists(
+                    Review.objects.filter(transaksi_id=OuterRef('pk'))
+                )
+            )
             .order_by('-dibuat_pada')
         )
 
         status_filter = request.query_params.get('status', '').strip()
         peran = request.query_params.get('peran', '').strip()
+        search_query = request.query_params.get('search', '').strip()
 
         if status_filter:
             status_list = [s.strip() for s in status_filter.split(',') if s.strip()]
@@ -45,13 +52,22 @@ def transaksi_list(request):
             queryset = queryset.filter(pembeli=request.user)
         elif peran == 'penjual':
             queryset = queryset.filter(barang__penjual=request.user)
+        if search_query:
+            queryset = queryset.filter(
+                Q(barang__nama__icontains=search_query)
+                | Q(pembeli__username__icontains=search_query)
+                | Q(pembeli__profile__full_name__icontains=search_query)
+                | Q(barang__penjual__username__icontains=search_query)
+                | Q(barang__penjual__profile__full_name__icontains=search_query)
+            )
 
         serializer = TransaksiSerializer(
             queryset,
             many=True,
             context={'request': request},
         )
-        return Response({'transaksi': serializer.data, 'total': queryset.count()})
+        data = serializer.data
+        return Response({'transaksi': data, 'total': len(data)})
 
     serializer = TransaksiSerializer(
         data=request.data,
