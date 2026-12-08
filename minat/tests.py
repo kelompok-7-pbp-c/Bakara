@@ -326,7 +326,7 @@ class InteraksiMinatTransaksiTests(TestCase):
             barang=self.barang, pembeli=self.pembeli).exists())
         response = self.client.get(reverse('minat:daftar_peminat'))
         self.assertNotContains(response, 'Batalkan Minat')
-        self.assertContains(response, 'Kelola di Transaksi')
+        self.assertContains(response, 'Lihat Transaksi')
 
     def test_minat_setelah_transaksi_dibatalkan_bisa_dibatalkan(self):
         MinatBarang.objects.create(barang=self.barang, pembeli=self.pembeli)
@@ -347,9 +347,68 @@ class InteraksiMinatTransaksiTests(TestCase):
 
         response = self.client.get(reverse('minat:daftar_peminat'))
         self.assertNotContains(response, 'Pilih &amp; Proses')
-        self.assertContains(response, 'Ada pengajuan lain di Transaksi')
+        self.assertContains(response, 'Ada Pengajuan Lain')
 
         response = self.client.post(
             reverse('minat:proses_transaksi', args=[minat.pk]), follow=True)
         self.assertContains(response, 'pembeli-lain')
         self.assertContains(response, 'menunggu konfirmasi')
+
+
+class HalamanMinatSelarasTests(TestCase):
+    """Halaman Minat & Kontak memakai label dan aksi yang sama dengan app."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.penjual = User.objects.create_user(
+            username='penjual', password='password-kuat-123'
+        )
+        cls.pembeli = User.objects.create_user(
+            username='pembeli', password='password-kuat-123'
+        )
+        cls.barang = Barang.objects.create(
+            penjual=cls.penjual, nama='Meja Lipat', kategori=Barang.FURNITUR,
+            jenis=Barang.JUAL, kondisi=Barang.BAIK, harga=75000,
+            foto='barang_photos/meja.jpg',
+        )
+
+    def test_batalkan_dari_halaman_minat_kembali_ke_halaman_minat(self):
+        MinatBarang.objects.create(barang=self.barang, pembeli=self.pembeli)
+        self.client.force_login(self.pembeli)
+        tujuan = reverse('minat:daftar_peminat') + '?peran=pembeli'
+
+        response = self.client.post(
+            reverse('minat:batalkan_minat', args=[self.barang.pk]),
+            {'next': tujuan},
+        )
+
+        self.assertRedirects(response, tujuan)
+
+    def test_next_ke_situs_lain_diabaikan(self):
+        MinatBarang.objects.create(barang=self.barang, pembeli=self.pembeli)
+        self.client.force_login(self.pembeli)
+
+        response = self.client.post(
+            reverse('minat:batalkan_minat', args=[self.barang.pk]),
+            {'next': 'https://contoh-jahat.com/'},
+        )
+
+        self.assertRedirects(
+            response, reverse('katalog:detail_barang', args=[self.barang.pk]),
+            fetch_redirect_response=False)
+
+    def test_label_dan_tab_awal_sama_dengan_app(self):
+        MinatBarang.objects.create(barang=self.barang, pembeli=self.pembeli)
+
+        self.client.force_login(self.pembeli)
+        response = self.client.get(reverse('minat:daftar_peminat'))
+        self.assertEqual(response.context['peran_awal'], 'pembeli')
+        self.assertContains(response, 'Menunggu Penjual')
+        self.assertContains(response, 'Batalkan Minat')
+
+        # Penjual tanpa minat sendiri langsung melihat tab peminat.
+        self.client.force_login(self.penjual)
+        response = self.client.get(reverse('minat:daftar_peminat'))
+        self.assertEqual(response.context['peran_awal'], 'penjual')
+        self.assertContains(response, 'Menunggu Dipilih')
+        self.assertContains(response, 'Pilih &amp; Proses')

@@ -1,0 +1,66 @@
+{% comment %}
+Kartu minat dengan gaya kartu Transaksi. Isi (label status, catatan, tombol)
+sama dengan kartu minat di aplikasi mobile; datanya dari minat/tampilan.py.
+{% endcomment %}
+{% with barang=minat.barang kartu=minat.kartu %}
+<article class="transaksi-card minat-card"
+         data-peran="{{ kartu.peran }}"
+         data-kategori="{{ kartu.kategori }}"
+         data-cari="{{ barang.nama|lower }} {{ kartu.nama_kontak|lower }} {{ kartu.username_kontak|lower }}">
+    <div class="transaksi-card-header">
+        {% if barang.foto %}
+        <img src="{{ barang.foto.url }}" alt="" class="transaksi-thumb">
+        {% else %}
+        <div class="transaksi-thumb">No Image</div>
+        {% endif %}
+        <div class="transaksi-meta-item">
+            <h2 class="transaksi-item-title"><a href="{% url 'katalog:detail_barang' barang.pk %}">{{ barang.nama }}</a></h2>
+            <p class="transaksi-item-price">{{ barang.harga_display }}{% if barang.lokasi %} · {{ barang.lokasi }}{% endif %}</p>
+        </div>
+        <span class="badge badge-{{ barang.jenis }}">{{ kartu.jenis_label }}</span>
+        <span class="badge-status {{ kartu.status_kelas }}">{{ kartu.status_label }}</span>
+    </div>
+
+    {% if kartu.keterangan %}
+    <p class="minat-note">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+        <span>{{ kartu.keterangan }}</span>
+    </p>
+    {% endif %}
+
+    <div class="transaksi-party">
+        <span class="party-label">{{ kartu.peran_kontak }}</span>
+        <span class="party-val">{{ kartu.nama_kontak }}</span>
+    </div>
+
+    <div class="transaksi-actions">
+        {% if kartu.whatsapp_link %}
+        <a href="{{ kartu.whatsapp_link }}" target="_blank" rel="noopener" class="btn-action btn-wa">WhatsApp</a>
+        {% endif %}
+        {% if kartu.line_id %}
+        <span class="btn-action btn-line" title="LINE ID">LINE: {{ kartu.line_id }}</span>
+        {% endif %}
+        {% if not kartu.whatsapp_link and not kartu.line_id %}
+        <span class="minat-no-contact">Kontak belum dicantumkan</span>
+        {% endif %}
+        {% if kartu.perlu_ke_transaksi %}
+        <a href="{% url 'transaksi:show_transaction' %}" class="btn-action btn-outline">Lihat Transaksi</a>
+        {% endif %}
+        {% if kartu.bisa_dibatalkan %}
+        <form method="post" action="{% url 'minat:batalkan_minat' barang.pk %}" data-konfirmasi="Apakah kamu yakin ingin membatalkan minat pada &quot;{{ barang.nama }}&quot;?">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.path }}?peran=pembeli">
+            <button type="submit" class="btn-action btn-reject">Batalkan Minat</button>
+        </form>
+        {% endif %}
+        {% if kartu.bisa_diproses %}
+        <form method="post" action="{% url 'minat:proses_transaksi' minat.pk %}" data-konfirmasi="Pilih {{ minat.pembeli.username }} untuk &quot;{{ barang.nama }}&quot;? Transaksi resmi akan dibuat dan barang menjadi dalam proses.">
+            {% csrf_token %}
+            <button type="submit" class="btn-action btn-approve">Pilih &amp; Proses</button>
+        </form>
+        {% endif %}
+    </div>
+
+    <div class="transaksi-date">Diminati pada {{ minat.dibuat_pada|date:"d M Y, H:i" }} WIB</div>
+</article>
+{% endwith %}
