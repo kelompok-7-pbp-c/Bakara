@@ -6,6 +6,7 @@ from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
 from django.utils import timezone
 
 from authentication import login_guard
+from authentication.deactivation import INACTIVE_MESSAGE, is_deactivated
 from authentication.models import Profile
 
 
@@ -60,6 +61,8 @@ class LoginForm(AuthenticationForm):
         try:
             cleaned_data = super().clean()
         except forms.ValidationError:
+            if is_deactivated(username, self.cleaned_data['password']):
+                raise forms.ValidationError(INACTIVE_MESSAGE, code='inactive')
             login_guard.record_failure(username)
             raise
         login_guard.reset(username)

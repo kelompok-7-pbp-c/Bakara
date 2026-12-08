@@ -83,6 +83,9 @@ class Profile(models.Model):
         # Bersihkan semua karakter selain angka
         clean_number = re.sub(r'\D', '', self.whatsapp)
         
+        if not clean_number:
+            return ''
+
         # Standarisasi ke awalan 62
         if clean_number.startswith('0'):
             clean_number = '62' + clean_number[1:]

@@ -53,11 +53,11 @@ Bakara memiliki fokus yang berbeda dibanding platform jual-beli umum maupun plat
 
 | No | Modul | Entitas Utama | CRUD | PIC |
 |---:|---|---|---|---|
-| 1 | **Autentikasi & Profil Pengguna** | User | **Create:** Registrasi akun (email @ui.ac.id/upload KTM)<br>**Read:** Lihat profil sendiri/orang lain<br>**Update:** Edit profil, nomor WA, foto<br>**Delete:** Nonaktifkan akun | Kesya Clara Dania |
-| 2 | **Katalog & Listing Barang** | Barang | **Create:** Upload barang baru<br>**Read:** Lihat detail barang, browse katalog<br>**Update:** Edit info barang (deskripsi, foto, status)<br>**Delete:** Hapus listing barang | Darrel Rifathirn Arwa |
+| 1 | **Autentikasi & Profil Pengguna** | User | **Create:** Registrasi akun (email @ui.ac.id atau SSO UI)<br>**Read:** Lihat profil sendiri/orang lain<br>**Update:** Edit profil, nomor WA, foto<br>**Delete:** Nonaktifkan akun | Kesya Clara Dania |
+| 2 | **Katalog & Listing Barang** | Barang | **Create:** Upload barang baru<br>**Read:** Lihat detail barang, browse katalog<br>**Update:** Edit info barang (deskripsi, foto, status)<br>**Delete:** Hapus listing barang | Darrel Rifathir Arwa |
 | 3 | **Kontak & Minat** | Minat | **Create:** Tandai tertarik pada barang<br>**Read:** Lihat daftar yang tertarik untuk pemilik barang<br>**Update:** Tidak diperlukan, cukup create/delete<br>**Delete:** Batalkan tanda tertarik | Faatir Wibowo Rachmad |
 | 4 | **Transaksi & Tracking Status** | Transaksi | **Create:** Mulai transaksi dari minat<br>**Read:** Lihat status & riwayat transaksi<br>**Update:** Ubah status (nego → selesai)<br>**Delete:** Batalkan transaksi | James Adi Putra |
-| 5 | **Rating & Review** | Review | **Create:** Beri rating & ulasan setelah transaksi selesai<br>**Read:** Lihat rating/review di profil user<br>**Update:** Edit review sendiri<br>**Delete:** Hapus review sendiri | Nurul Zakiyah Ovi |
+| 5 | **Rating & Review** | Review | **Create:** Beri rating & ulasan setelah transaksi selesai<br>**Read:** Lihat rating/review di profil user<br>**Update:** Edit review sendiri<br>**Delete:** Hapus review sendiri | Nurul Zakyah Ovi |
 
 ## 6. Sumber Public API / Mock API
 
@@ -138,6 +138,8 @@ Dokumentasi penggunaan asisten kecerdasan buatan (AI) oleh anggota tim dalam pro
   * Perumusan logika validasi email civitas akademik (`@ui.ac.id`), normalisasi nomor WhatsApp, dan sanitasi parameter `next` untuk mencegah celah *open redirect*.
   * Penyusunan kerangka pengujian *unit test* (model, form, view, dan *mocking* respon SSO UI) hingga mencapai 100% *code coverage*.
   * Penyesuaian skrip pengujian otomatis setelah proses penggabungan (*merge*) dengan *branch main* terbaru.
+  * Penulisan endpoint API mobile (token, SSO UI, nonaktifkan akun) serta pemeriksaan dan perbaikan celah keamanan modul.
+  * Penulisan kode mobile: halaman Masuk (versi awal dan logika login), Daftar, Profil, dan Edit Profil, serta `BakaraRequest`.
 * **Keterbatasan AI & Perbaikan Manual:** Meninjau dan memverifikasi ulang setiap kode rekomendasi agar sesuai dengan model kustom *User UUID* dan *Profile signals*, serta menguji langsung alur autentikasi dan validasi hak akses secara mandiri.
 
 ---

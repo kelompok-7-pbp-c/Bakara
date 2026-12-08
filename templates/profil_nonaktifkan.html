@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+
+{% block title %}Nonaktifkan Akun — Bakara{% endblock title %}
+
+{% block meta_description %}Nonaktifkan akun Bakara kamu.{% endblock meta_description %}
+
+{% block content %}
+<div class="auth-page">
+    <div class="auth-card">
+        <h1>Nonaktifkan akun?</h1>
+        <p class="auth-subtitle">
+            Kamu tidak bisa masuk lagi dengan akun ini, termasuk lewat SSO UI.
+            Ketik "{{ user.username }}" untuk melanjutkan.
+        </p>
+
+        <form method="POST" class="auth-form">
+            {% csrf_token %}
+            <div class="form-group">
+                <label for="id_confirm">Username</label>
+                <input type="text" name="confirm" id="id_confirm" autocomplete="off" autocapitalize="none" required>
+                {% if error %}<p class="form-error">{{ error }}</p>{% endif %}
+            </div>
+            <button type="submit" class="btn btn-danger btn-block">Nonaktifkan</button>
+        </form>
+
+        <p class="auth-switch"><a href="{% url 'main:show_profil' %}">Batal</a></p>
+    </div>
+</div>
+{% endblock content %}
