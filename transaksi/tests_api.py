@@ -409,3 +409,52 @@ class TransaksiAPITestCase(TestCase):
         url = reverse('transaksi_api:transaksi-detail', args=[self.transaksi.id])
         response = self.client.get(url)
         self.assertEqual(response.json()['partner_role'], 'Pemilik Barang')
+
+    def test_aksi_non_string_returns_400(self):
+        self.client.login(username='penjual_api', password='password123')
+        url = reverse('transaksi_api:transaksi-aksi', args=[self.transaksi.id])
+        for payload in [{'aksi': None}, {'aksi': 123}, {'aksi': ['setujui']}]:
+            response = self.client.post(url, payload, content_type='application/json')
+            self.assertEqual(response.status_code, 400)
+
+    def test_aksi_selesai_rejects_other_pending_transactions(self):
+        self.transaksi.status = Transaksi.DISETUJUI
+        self.transaksi.save()
+        self.barang.status = Barang.DALAM_PROSES
+        self.barang.save()
+
+        other_trx = Transaksi.objects.create(
+            barang=self.barang,
+            pembeli=self.orang_lain,
+            status=Transaksi.MENUNGGU,
+        )
+
+        self.client.login(username='penjual_api', password='password123')
+        url = reverse('transaksi_api:transaksi-aksi', args=[self.transaksi.id])
+        response = self.client.post(url, {'aksi': 'selesai'}, content_type='application/json')
+        self.assertEqual(response.status_code, 200)
+
+        other_trx.refresh_from_db()
+        self.assertEqual(other_trx.status, Transaksi.DITOLAK)
+
+    def test_create_transaksi_sanitizes_catatan_pembeli(self):
+        barang_baru = Barang.objects.create(
+            penjual=self.penjual,
+            nama='Lampu Belajar',
+            kategori=Barang.KEBUTUHAN_KOS,
+            jenis=Barang.JUAL,
+            kondisi=Barang.BAIK,
+            harga=35000,
+            lokasi='Kutek',
+            deskripsi='Terang',
+            status=Barang.TERSEDIA,
+        )
+        self.client.login(username='pembeli_api', password='password123')
+        url = reverse('transaksi_api:transaksi-list')
+        response = self.client.post(
+            url,
+            {'barang': str(barang_baru.id), 'catatan_pembeli': '<b>Bisa COD</b> besok?'},
+            content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()['catatan_pembeli'], 'Bisa COD besok?')
