@@ -13,7 +13,7 @@ from rest_framework.response import Response
 from katalog.models import Barang
 from katalog.permissions import IsPenjualOrReadOnly
 from katalog.serializers import BarangSerializer
-
+import uuid
 
 @api_view(['GET', 'HEAD', 'POST'])
 @authentication_classes([SessionAuthentication, TokenAuthentication])
@@ -33,12 +33,14 @@ def barang_list(request):
         if status_barang:
             queryset = queryset.filter(status=status_barang)
         if penjual_id:
-            if not penjual_id.isdigit():
+            try:
+                penjual_uuid = uuid.UUID(penjual_id)
+            except ValueError:
                 return Response(
                     {'penjual': ['ID penjual tidak valid.']},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-            queryset = queryset.filter(penjual__id=int(penjual_id))
+            queryset = queryset.filter(penjual__id=penjual_uuid)
 
         # Jika membuka katalog umum (tanpa filter status/penjual eksplisit),
         # sembunyikan barang SELESAI dan barang DALAM_PROSES milik orang lain

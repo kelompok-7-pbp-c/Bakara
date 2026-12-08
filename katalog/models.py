@@ -3,6 +3,7 @@ from django.conf import settings
 from django.db import models
 from django.db.models import Q, F
 from django.utils import timezone
+from django.db.models.functions import Lower
 
 
 class BarangQuerySet(models.QuerySet):
@@ -23,7 +24,7 @@ class BarangQuerySet(models.QuerySet):
             'dibuat_pada': 'dibuat_pada',
             'harga': F('harga').asc(nulls_first=True),
             '-harga': F('harga').desc(nulls_last=True),
-            'nama': 'nama',
+            'nama': Lower('nama'),
         }
         return qs.order_by(sort_map.get(sort, '-dibuat_pada'))
 
