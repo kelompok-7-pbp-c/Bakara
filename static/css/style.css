@@ -12,6 +12,7 @@
     --color-success:      #2E7D32;
     --color-error:        #E57373;
     --color-border:       #E2E8F0;
+    --color-muted:        #64748B;
 
     /* Typography */
     --font-heading: 'Plus Jakarta Sans', sans-serif;
@@ -1681,7 +1682,7 @@ textarea.form-input {
 
 .modal-header {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
     margin-bottom: 20px;
     gap: 12px;
@@ -1703,11 +1704,19 @@ textarea.form-input {
     line-height: 1;
     padding: 4px 8px;
     border-radius: 6px;
+    flex-shrink: 0;
     transition: background 0.15s;
 }
 .modal-close:hover {
     background: var(--color-bg);
     color: var(--color-primary);
+}
+
+.form-input:disabled {
+    background-color: var(--color-bg);
+    color: var(--color-secondary);
+    cursor: not-allowed;
+    opacity: 0.75;
 }
 
 /* ── AJAX Error List ────────────────────────────────────────────────────────── */
