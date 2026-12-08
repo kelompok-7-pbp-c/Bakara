@@ -94,14 +94,14 @@ Dapat melakukan:
 - Menyediakan barang/fasilitas drop-off
 - Mengadakan kegiatan reuse di lingkungan UI
 
-## 8. Tautan Deployment / Akses Aplikasi Mobile
-https://darrel-rifathir-bakara.pws.cs.ui.ac.id/ *(Dapat disesuaikan ke tautan unduh build/APK/Expo mobile app)*
+## 8. Tautan Deployment / Akses Aplikasi Web
+https://darrel-rifathir-bakara.pws.cs.ui.ac.id/
 
 ## 9. Tautan Desain Figma
 https://www.figma.com/design/pU7PzvdlefcBJJkBS5NqQB/Untitled?node-id=2-4&t=QdZKyKytq6PMkH4r-1
 
 ## 10. AI Disclosure
-Dokumentasi penggunaan asisten kecerdasan buatan (AI) oleh anggota tim dalam proses perancangan, pengembangan, dan pengujian aplikasi Bakara versi mobile.
+Dokumentasi penggunaan asisten kecerdasan buatan (AI) oleh anggota tim dalam proses perancangan, pengembangan, dan pengujian aplikasi Bakara versi web.
 
 --- 
 
