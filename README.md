@@ -138,6 +138,8 @@ Dokumentasi penggunaan asisten kecerdasan buatan (AI) oleh anggota tim dalam pro
   * Perumusan logika validasi email civitas akademik (`@ui.ac.id`), normalisasi nomor WhatsApp, dan sanitasi parameter `next` untuk mencegah celah *open redirect*.
   * Penyusunan kerangka pengujian *unit test* (model, form, view, dan *mocking* respon SSO UI) hingga mencapai 100% *code coverage*.
   * Penyesuaian skrip pengujian otomatis setelah proses penggabungan (*merge*) dengan *branch main* terbaru.
+  * Penulisan endpoint API mobile (token, SSO UI, nonaktifkan akun) serta pemeriksaan dan perbaikan celah keamanan modul.
+  * Penulisan kode mobile: halaman Masuk (versi awal dan logika login), Daftar, Profil, dan Edit Profil, serta `BakaraRequest`.
 * **Keterbatasan AI & Perbaikan Manual:** Meninjau dan memverifikasi ulang setiap kode rekomendasi agar sesuai dengan model kustom *User UUID* dan *Profile signals*, serta menguji langsung alur autentikasi dan validasi hak akses secara mandiri.
 
 ---
