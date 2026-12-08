@@ -1,7 +1,14 @@
 from django.utils.html import strip_tags
 from PIL import Image
 from rest_framework import serializers
-from katalog.models import Barang
+
+from katalog.models import (
+    ALLOWED_IMAGE_FORMATS,
+    MAX_FOTO_SIZE,
+    MAX_HARGA,
+    MAX_IMAGE_DIMENSION,
+    Barang,
+)
 from minat.models import MinatBarang
 
 
@@ -64,19 +71,28 @@ class BarangSerializer(serializers.ModelSerializer):
                 return self.instance.foto
             raise serializers.ValidationError('Foto barang wajib diunggah.')
 
-        # Validasi batas ukuran file (Maksimum 5 MB) seperti di BarangForm
-        max_size = 5 * 1024 * 1024
-        if value.size > max_size:
+        if value.size > MAX_FOTO_SIZE:
             raise serializers.ValidationError('Ukuran berkas foto tidak boleh melebihi 5 MB.')
 
         try:
             img = Image.open(value)
+            img_format = (img.format or '').upper()
+            width, height = img.size
             img.verify()
         except Exception:
             raise serializers.ValidationError('Berkas yang diunggah bukan gambar yang valid.')
         finally:
             if hasattr(value, 'seek'):
                 value.seek(0)
+
+        if img_format not in ALLOWED_IMAGE_FORMATS:
+            raise serializers.ValidationError(
+                'Format foto harus berupa JPG, PNG, atau WEBP.'
+            )
+        if width > MAX_IMAGE_DIMENSION or height > MAX_IMAGE_DIMENSION:
+            raise serializers.ValidationError(
+                f'Dimensi foto maksimal {MAX_IMAGE_DIMENSION}x{MAX_IMAGE_DIMENSION} piksel.'
+            )
 
         return value
 
@@ -90,6 +106,10 @@ class BarangSerializer(serializers.ModelSerializer):
             if not harga or harga <= 0:
                 raise serializers.ValidationError({
                     'harga': 'Barang yang dijual wajib mencantumkan harga lebih dari Rp 0.'
+                })
+            if harga > MAX_HARGA:
+                raise serializers.ValidationError({
+                    'harga': 'Harga barang maksimal Rp 2.000.000.000.'
                 })
 
         return attrs
@@ -106,21 +126,13 @@ class BarangSerializer(serializers.ModelSerializer):
         request = self.context.get('request')
         if request is None:
             return False
-        return (
-            obj.bisa_diedit_oleh(request.user)
-            and obj.status == Barang.TERSEDIA
-            and not obj.punya_transaksi_terkunci()
-        )
+        return obj.bisa_diedit_oleh(request.user) and obj.bisa_dimodifikasi
 
     def get_bisa_dihapus(self, obj):
         request = self.context.get('request')
         if request is None:
             return False
-        return (
-            obj.bisa_dihapus_oleh(request.user)
-            and obj.status == Barang.TERSEDIA
-            and not obj.punya_transaksi_terkunci()
-        )
+        return obj.bisa_dihapus_oleh(request.user) and obj.bisa_dimodifikasi
 
     def get_sudah_berminat(self, obj):
         request = self.context.get('request')
@@ -128,4 +140,6 @@ class BarangSerializer(serializers.ModelSerializer):
             return False
         if request.user == obj.penjual:
             return False
+        if hasattr(obj, 'user_has_minat'):
+            return bool(obj.user_has_minat)
         return MinatBarang.objects.filter(barang=obj, pembeli=request.user).exists()

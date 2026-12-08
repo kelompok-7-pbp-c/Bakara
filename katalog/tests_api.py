@@ -221,6 +221,95 @@ class BarangAPITest(APITestCase):
         self.assertEqual(valid_resp.status_code, status.HTTP_200_OK)
         self.assertEqual(valid_resp.data['status'], Barang.SELESAI)
 
+    def test_update_status_rejects_dalam_proses_and_non_string(self):
+        """barang_status menolak set manual 'dalam_proses' dan payload non-string (bukan 500)."""
+        self.client.force_authenticate(user=self.penjual)
+
+        resp_brick = self.client.post(
+            self.status_url,
+            {'status': Barang.DALAM_PROSES},
+            format='json',
+        )
+        self.assertEqual(resp_brick.status_code, status.HTTP_400_BAD_REQUEST)
+        self.barang.refresh_from_db()
+        self.assertEqual(self.barang.status, Barang.TERSEDIA)
+
+        for bad_payload in [{'status': None}, {'status': 123}, {'status': ['tersedia']}, {'status': True}]:
+            resp = self.client.post(self.status_url, bad_payload, format='json')
+            self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_barang_list_does_not_leak_non_tersedia_via_query_params(self):
+        """Query param ?status= dan ?penjual= tidak membocorkan barang dalam_proses/selesai milik orang lain."""
+        barang_proses = Barang.objects.create(
+            penjual=self.penjual,
+            nama='Barang Sedang Proses',
+            kategori=Barang.BUKU,
+            jenis=Barang.DONASI,
+            status=Barang.DALAM_PROSES,
+            foto=create_test_image('proses_api.png'),
+        )
+        barang_selesai = Barang.objects.create(
+            penjual=self.penjual,
+            nama='Barang Sudah Selesai',
+            kategori=Barang.BUKU,
+            jenis=Barang.DONASI,
+            status=Barang.SELESAI,
+            foto=create_test_image('selesai_api.png'),
+        )
+
+        # Anonim tidak boleh melihat dalam_proses/selesai walau pakai query param
+        for params in [
+            {'status': Barang.DALAM_PROSES},
+            {'status': Barang.SELESAI},
+            {'penjual': str(self.penjual.id)},
+        ]:
+            resp = self.client.get(self.list_url, params)
+            self.assertEqual(resp.status_code, status.HTTP_200_OK)
+            returned_ids = {item['id'] for item in resp.data}
+            self.assertNotIn(str(barang_proses.id), returned_ids)
+            self.assertNotIn(str(barang_selesai.id), returned_ids)
+
+        # User lain yang login juga tidak boleh mengintip barang dalam_proses/selesai milik penjual
+        self.client.force_authenticate(user=self.pengguna_lain)
+        resp_other = self.client.get(self.list_url, {'penjual': str(self.penjual.id)})
+        self.assertEqual(resp_other.status_code, status.HTTP_200_OK)
+        other_ids = {item['id'] for item in resp_other.data}
+        self.assertNotIn(str(barang_proses.id), other_ids)
+        self.assertNotIn(str(barang_selesai.id), other_ids)
+
+        # Pemilik sendiri boleh melihat miliknya saat memfilter ?penjual=<id_sendiri>
+        self.client.force_authenticate(user=self.penjual)
+        resp_owner = self.client.get(self.list_url, {'penjual': str(self.penjual.id)})
+        self.assertEqual(resp_owner.status_code, status.HTTP_200_OK)
+        owner_ids = {item['id'] for item in resp_owner.data}
+        self.assertIn(str(barang_proses.id), owner_ids)
+        self.assertIn(str(barang_selesai.id), owner_ids)
+
+    def test_penjual_invalid_uuid_and_case_insensitive_sort(self):
+        """Filter ?penjual= invalid mengembalikan 400 dan ?sort=nama mengurutkan case-insensitive."""
+        resp_bad_uuid = self.client.get(self.list_url, {'penjual': 'bukan-uuid'})
+        self.assertEqual(resp_bad_uuid.status_code, status.HTTP_400_BAD_REQUEST)
+
+        Barang.objects.create(
+            penjual=self.penjual,
+            nama='apel hijau',
+            kategori=Barang.LAINNYA,
+            jenis=Barang.DONASI,
+            foto=create_test_image('apel.png'),
+        )
+        Barang.objects.create(
+            penjual=self.penjual,
+            nama='Zebra Pen',
+            kategori=Barang.ALAT_TULIS,
+            jenis=Barang.DONASI,
+            foto=create_test_image('zebra.png'),
+        )
+
+        resp_sort = self.client.get(self.list_url, {'sort': 'nama'})
+        self.assertEqual(resp_sort.status_code, status.HTTP_200_OK)
+        names = [item['nama'] for item in resp_sort.data]
+        self.assertLess(names.index('apel hijau'), names.index('Zebra Pen'))
+
     def test_read_only_penjual_cannot_be_forged(self):
         self.client.force_authenticate(user=self.pengguna_lain)
         payload = {

@@ -1,20 +1,39 @@
 import uuid
 from django.conf import settings
-from django.db import models
-from django.db.models import Q, F
-from django.utils import timezone
+from django.db import models, transaction
+from django.db.models import F, Q
 from django.db.models.functions import Lower
+from django.db.models.signals import post_delete, pre_save
+from django.dispatch import receiver
+from django.utils import timezone
+
+MAX_FOTO_SIZE = 5 * 1024 * 1024  # 5 MB
+ALLOWED_IMAGE_FORMATS = ('JPEG', 'PNG', 'WEBP')
+MAX_IMAGE_DIMENSION = 6000  # px (mencegah decompression bomb)
+MAX_HARGA = 2_000_000_000  # aman untuk 32-bit signed int PostgreSQL
 
 
 class BarangQuerySet(models.QuerySet):
     def tersedia(self):
         return self.filter(status=self.model.TERSEDIA).select_related('penjual__profile')
 
+    def visible_for(self, user):
+        """Barang yang boleh tampil di katalog umum: TERSEDIA & DALAM_PROSES milik user."""
+        if user and user.is_authenticated:
+            return self.filter(
+                Q(status=self.model.TERSEDIA)
+                | Q(penjual=user, status=self.model.DALAM_PROSES)
+            ).select_related('penjual__profile')
+        return self.tersedia()
+
     def filter_katalog(self, kategori=None, jenis=None, search_query=None, sort=None):
         qs = self
-        if kategori:
+        valid_kategori = {choice[0] for choice in self.model.KATEGORI_CHOICES}
+        valid_jenis = {choice[0] for choice in self.model.JENIS_CHOICES}
+
+        if kategori and kategori in valid_kategori:
             qs = qs.filter(kategori=kategori)
-        if jenis:
+        if jenis and jenis in valid_jenis:
             qs = qs.filter(jenis=jenis)
         if search_query:
             qs = qs.filter(Q(nama__icontains=search_query) | Q(deskripsi__icontains=search_query))
@@ -115,7 +134,7 @@ class Barang(models.Model):
         upload_to='barang_photos/',
         blank=False,
         null=False,
-        help_text='Upload foto barang (wajib, maks. 5 MB).'
+        help_text='Upload foto barang (wajib, format JPG/PNG/WEBP, maks. 5 MB).'
     )
     dibuat_pada = models.DateTimeField('Dibuat Pada', default=timezone.now)
     diperbarui_pada = models.DateTimeField('Diperbarui Pada', auto_now=True)
@@ -163,9 +182,16 @@ class Barang(models.Model):
         """True jika barang punya transaksi aktif (menunggu/disetujui) atau selesai."""
         if not self.pk:
             return False
+        if hasattr(self, 'has_locked_trx'):
+            return bool(self.has_locked_trx)
         return self.transaksi.filter(
             status__in=['menunggu', 'disetujui', 'selesai']
         ).exists()
+
+    @property
+    def bisa_dimodifikasi(self):
+        """True jika barang masih TERSEDIA dan belum punya transaksi aktif/selesai."""
+        return self.status == self.TERSEDIA and not self.punya_transaksi_terkunci()
 
     def bisa_diedit_oleh(self, user):
         if not user or not user.is_authenticated:
@@ -176,3 +202,32 @@ class Barang(models.Model):
         if not user or not user.is_authenticated:
             return False
         return self.penjual == user or user.is_staff or user.is_superuser
+
+
+def _delete_file_safely(storage, file_name):
+    try:
+        if file_name and storage.exists(file_name):
+            storage.delete(file_name)
+    except Exception:
+        pass
+
+
+@receiver(pre_save, sender=Barang)
+def _cleanup_old_foto_on_change(sender, instance, **kwargs):
+    if not instance.pk:
+        return
+    try:
+        old_foto = Barang.objects.only('foto').get(pk=instance.pk).foto
+    except Barang.DoesNotExist:
+        return
+    new_name = getattr(instance.foto, 'name', None)
+    if old_foto and old_foto.name and old_foto.name != new_name:
+        storage, old_name = old_foto.storage, old_foto.name
+        transaction.on_commit(lambda: _delete_file_safely(storage, old_name))
+
+
+@receiver(post_delete, sender=Barang)
+def _cleanup_foto_on_delete(sender, instance, **kwargs):
+    if instance.foto and instance.foto.name:
+        storage, old_name = instance.foto.storage, instance.foto.name
+        transaction.on_commit(lambda: _delete_file_safely(storage, old_name))

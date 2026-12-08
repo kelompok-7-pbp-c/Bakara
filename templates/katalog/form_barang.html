@@ -101,6 +101,25 @@
     (function () {
         const form = document.querySelector('.form-card form');
         const submitBtn = document.getElementById('btn-submit-barang');
+        const jenisSelect = document.getElementById('id_jenis');
+        const hargaInput = document.getElementById('id_harga');
+
+        if (jenisSelect && hargaInput) {
+            const defaultPlaceholder = hargaInput.placeholder;
+            const syncHargaState = () => {
+                const isGratis = jenisSelect.value === 'donasi' || jenisSelect.value === 'pinjam';
+                hargaInput.disabled = isGratis;
+                if (isGratis) {
+                    hargaInput.value = '';
+                    hargaInput.placeholder = 'Tidak diperlukan untuk donasi atau pinjam';
+                } else {
+                    hargaInput.placeholder = defaultPlaceholder;
+                }
+            };
+            syncHargaState();
+            jenisSelect.addEventListener('change', syncHargaState);
+        }
+
         if (!form || !submitBtn) return;
 
         form.addEventListener('submit', function (e) {

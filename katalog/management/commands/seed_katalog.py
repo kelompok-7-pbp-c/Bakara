@@ -1,5 +1,4 @@
 import io
-import urllib.request
 import requests
 from django.core.management.base import BaseCommand
 from django.contrib.auth import get_user_model
@@ -123,21 +122,21 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         self.stdout.write('Memulai seeding data katalog dari DummyJSON API...')
 
-        # 1. Pastikan akun penjual default/admin tersedia
+        # 1. Pastikan akun penjual default tersedia (tanpa membuat superuser ber-password lemah)
         penjual = User.objects.filter(is_staff=True).first() or User.objects.first()
         if not penjual:
             penjual, created = User.objects.get_or_create(
-                username='admin_bakara',
+                username='seed_bakara',
                 defaults={
-                    'email': 'admin@bakara.ui.ac.id',
-                    'is_staff': True,
-                    'is_superuser': True,
+                    'email': 'seed@bakara.ui.ac.id',
+                    'is_staff': False,
+                    'is_superuser': False,
                 }
             )
             if created:
-                penjual.set_password('admin123')
-                penjual.save()
-            self.stdout.write(f'Menggunakan akun penjual baru: {penjual.username}')
+                penjual.set_unusable_password()
+                penjual.save(update_fields=['password'])
+            self.stdout.write(f'Menggunakan akun penjual seed: {penjual.username}')
         else:
             self.stdout.write(f'Menggunakan akun penjual terdaftar: {penjual.username}')
 
