@@ -20,7 +20,9 @@ class BantuanPageTests(TestCase):
     def test_halaman_bantuan_mengarah_ke_form_masuk(self):
         response = self.client.get(reverse('main:show_bantuan'))
 
-        self.assertContains(response, 'Masuk ke Bakara menggunakan SSO UI.')
+        self.assertContains(
+            response, 'Masuk ke Bakara menggunakan Email UI ataupun dengan SSO UI.'
+        )
         self.assertContains(response, reverse('authentication:login'))
         self.assertNotContains(response, 'username atau email')
         self.assertNotContains(response, 'Buat akun')
