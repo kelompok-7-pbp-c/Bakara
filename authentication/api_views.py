@@ -11,8 +11,6 @@ from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.signals import user_logged_in
 from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.sessions.backends.db import SessionStore
-from django.db import transaction
-from django.db.models import Q
 from django.http import HttpResponseBadRequest, HttpResponseRedirect
 from django.middleware.csrf import get_token
 from django.utils.crypto import constant_time_compare
@@ -27,11 +25,8 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.authtoken.models import Token
 from rest_framework.response import Response
 
-from katalog.models import Barang
-from minat.models import MinatBarang
-from transaksi.models import Transaksi
-
 from . import login_guard
+from .deactivation import deactivate_account
 from .models import Profile, User
 from .serializers import LoginSerializer, ProfileSerializer, RegisterSerializer, UserSummarySerializer
 from .views import _build_sso_client, _get_or_create_sso_user, _prefill_profile_from_sso, sso_welcome_message
@@ -95,28 +90,11 @@ def _authenticate_credentials(request):
 
 
 def _deactivate(request):
-    """Nonaktifkan akun sendiri (soft delete): riwayat transaksi & ulasan tetap ada."""
     data = request.data if hasattr(request.data, 'get') else {}
-    if data.get('confirm') != request.user.username:
-        return Response({'status': False, 'message': 'Ketik username kamu untuk konfirmasi.'}, status=400)
-    with transaction.atomic():
-        user = User.objects.select_for_update().get(pk=request.user.pk)
-        if Transaksi.objects.filter(
-            Q(pembeli=user) | Q(barang__penjual=user),
-            status__in=[Transaksi.MENUNGGU, Transaksi.DISETUJUI],
-        ).exists():
-            return Response({'status': False, 'message':
-                             'Selesaikan atau batalkan transaksi yang masih berjalan dulu.'}, status=409)
-        if Barang.objects.filter(penjual=user).exclude(status=Barang.SELESAI).exists():
-            return Response({'status': False, 'message':
-                             'Hapus dulu barang kamu yang masih tampil di katalog.'}, status=409)
-        # Kontaknya tidak perlu lagi terlihat oleh pemilik barang yang diminati.
-        MinatBarang.objects.filter(pembeli=user, barang__status=Barang.TERSEDIA).delete()
-        Token.objects.filter(user=user).delete()
-        user.is_active = False
-        user.save(update_fields=['is_active'])
-    logout(request)
-    return Response({'status': True, 'message': 'Akun kamu sudah dinonaktifkan.'})
+    code, message = deactivate_account(request.user, data.get('confirm'))
+    if code == 200:
+        logout(request)
+    return Response({'status': code == 200, 'message': message}, status=code)
 
 
 def _welcome_back(user):

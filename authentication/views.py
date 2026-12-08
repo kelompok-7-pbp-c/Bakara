@@ -11,6 +11,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
+from authentication.deactivation import deactivate_account
 from authentication.forms import LoginForm, ProfileForm, RegisterForm
 from authentication.models import Profile
 
@@ -188,3 +189,16 @@ def edit_profile(request):
         form = ProfileForm(instance=profile)
 
     return render(request, 'profil_edit.html', {'form': form})
+
+
+@login_required
+def deactivate(request):
+    error = None
+    if request.method == 'POST':
+        code, message = deactivate_account(request.user, request.POST.get('confirm', '').strip())
+        if code == 200:
+            logout(request)
+            messages.info(request, message)
+            return redirect('authentication:login')
+        error = message
+    return render(request, 'profil_nonaktifkan.html', {'error': error})

@@ -486,6 +486,23 @@ class AuthSecurityTests(APITestCase):
         self.assertEqual(self.client.post(
             self.token_url, {'username': 'kesya_ui', 'password': PASSWORD}).status_code, 401)
 
+    def test_nonaktifkan_akun_dari_web_mengeluarkan_mobile(self):
+        mobile = self._token_client()
+        url = reverse('authentication:deactivate')
+        self.assertEqual(self.client.get(url).status_code, 302)  # wajib login
+        self.client.force_login(self.user)
+        self.assertContains(self.client.get(reverse('main:show_profil')), url)
+        self.assertContains(self.client.get(url), 'kesya_ui')
+        self.assertContains(self.client.post(url, {'confirm': 'salah'}), 'Ketik username kamu untuk konfirmasi.')
+        own = self._barang(self.user)
+        self.assertContains(self.client.post(url, {'confirm': 'kesya_ui'}), 'Hapus dulu barang kamu')
+        own.delete()
+        self.assertEqual(mobile.get(self.profile_url).status_code, 200)
+        response = self.client.post(url, {'confirm': 'kesya_ui'}, follow=True)
+        self.assertContains(response, 'Akun kamu sudah dinonaktifkan.')
+        self.assertNotIn('_auth_user_id', self.client.session)
+        self.assertEqual(mobile.get(self.profile_url).status_code, 403)
+
     def test_nonaktifkan_ditolak_saat_masih_ada_barang_atau_transaksi(self):
         seller = User.objects.create_user('penjual', 'penjual@ui.ac.id', PASSWORD)
         client = self._token_client()
