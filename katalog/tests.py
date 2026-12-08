@@ -1,14 +1,16 @@
 import io
+import shutil
+import tempfile
 import uuid
 from PIL import Image
 
 from django import forms
-from django.test import TestCase, Client
+from django.test import TestCase, Client, override_settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
 from django.core.files.uploadedfile import SimpleUploadedFile
 
-from katalog.models import Barang
+from katalog.models import Barang, MAX_HARGA
 from katalog.forms import BarangForm
 from minat.models import MinatBarang
 
@@ -32,7 +34,24 @@ def create_dummy_image(filename='test_image.jpg', size_bytes=None, is_valid_imag
     return SimpleUploadedFile(filename, content, content_type='image/jpeg')
 
 
-class BarangModelTest(TestCase):
+class _TempMediaTestCase(TestCase):
+    """Base TestCase yang mengisolasi MEDIA_ROOT ke direktori sementara."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls._temp_media_root = tempfile.mkdtemp()
+        cls._media_override = override_settings(MEDIA_ROOT=cls._temp_media_root)
+        cls._media_override.enable()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._media_override.disable()
+        shutil.rmtree(cls._temp_media_root, ignore_errors=True)
+        super().tearDownClass()
+
+
+class BarangModelTest(_TempMediaTestCase):
     """Pengujian Unit untuk Model Barang dan QuerySet."""
 
     def setUp(self):
@@ -193,7 +212,7 @@ class BarangModelTest(TestCase):
         self.assertTrue(qs.filter_katalog(sort='invalid_sort').exists())
 
 
-class BarangFormTest(TestCase):
+class BarangFormTest(_TempMediaTestCase):
     """Pengujian Unit untuk Form Validasi BarangForm."""
 
     def setUp(self):
@@ -366,8 +385,51 @@ class BarangFormTest(TestCase):
             self.assertFalse(form.is_valid())
             self.assertIn('harga', form.errors)
 
+    def test_form_invalid_format_gif_dan_strip_tags_nama_dan_max_harga(self):
+        """Form menolak format non-whitelist (GIF), nama berisi tag HTML kosong, dan harga ekstrem."""
+        gif_buf = io.BytesIO()
+        Image.new('RGB', (50, 50), color=(255, 0, 0)).save(gif_buf, 'GIF')
+        gif_file = SimpleUploadedFile('anim.gif', gif_buf.getvalue(), content_type='image/gif')
 
-class BarangViewTest(TestCase):
+        form_gif = BarangForm(
+            data={
+                'nama': 'Barang GIF',
+                'kategori': 'lainnya',
+                'jenis': 'donasi',
+                'kondisi': 'baik',
+            },
+            files={'foto': gif_file},
+        )
+        self.assertFalse(form_gif.is_valid())
+        self.assertIn('foto', form_gif.errors)
+
+        form_html = BarangForm(
+            data={
+                'nama': '<b>   </b>',
+                'kategori': 'lainnya',
+                'jenis': 'donasi',
+                'kondisi': 'baik',
+            },
+            files={'foto': create_dummy_image('ok.jpg')},
+        )
+        self.assertFalse(form_html.is_valid())
+        self.assertIn('nama', form_html.errors)
+
+        form_max_harga = BarangForm(
+            data={
+                'nama': 'Barang Kemahalan',
+                'kategori': 'elektronik',
+                'jenis': 'jual',
+                'kondisi': 'baru',
+                'harga': MAX_HARGA + 1,
+            },
+            files={'foto': create_dummy_image('mahal.jpg')},
+        )
+        self.assertFalse(form_max_harga.is_valid())
+        self.assertIn('harga', form_max_harga.errors)
+
+
+class BarangViewTest(_TempMediaTestCase):
     """Pengujian Unit untuk Views dan HTTP Status Modul Katalog."""
 
     def setUp(self):
@@ -569,6 +631,31 @@ class BarangViewTest(TestCase):
         })
         self.assertEqual(res_super_val.status_code, 302)
 
+    def test_edit_barang_ditolak_saat_dalam_proses_atau_selesai(self):
+        """edit_barang (GET & POST) menolak barang yang tidak TERSEDIA dan menyembunyikan tombol di detail."""
+        self.client.login(username='penjual_katalog', password='password123')
+
+        for locked_status in (Barang.DALAM_PROSES, Barang.SELESAI):
+            self.barang.status = locked_status
+            self.barang.save(update_fields=['status'])
+
+            res_get = self.client.get(f'/katalog/{self.barang.id}/edit/')
+            self.assertRedirects(res_get, f'/katalog/{self.barang.id}/')
+
+            res_post = self.client.post(f'/katalog/{self.barang.id}/edit/', {
+                'nama': 'Coba Ubah Paksa',
+                'kategori': Barang.FURNITUR,
+                'jenis': Barang.DONASI,
+                'kondisi': Barang.BAIK,
+            })
+            self.assertRedirects(res_post, f'/katalog/{self.barang.id}/')
+            self.barang.refresh_from_db()
+            self.assertEqual(self.barang.nama, 'Lampu Meja LED')
+
+            res_detail = self.client.get(f'/katalog/{self.barang.id}/')
+            self.assertNotContains(res_detail, f'/katalog/{self.barang.id}/edit/')
+            self.assertNotContains(res_detail, f'/katalog/{self.barang.id}/hapus/')
+
     def test_hapus_barang_view_flows(self):
         """Menguji view hapus_barang untuk anonim, user lain (403), GET 405, dan hapus berhasil."""
         # Anonim -> 302
@@ -620,7 +707,7 @@ class BarangViewTest(TestCase):
         self.assertFalse(Barang.objects.filter(id=barang_super.id).exists())
 
 
-class BarangAjaxJsonTest(TestCase):
+class BarangAjaxJsonTest(_TempMediaTestCase):
     """Pengujian Unit untuk Endpoint JSON dan AJAX Modul Katalog."""
 
     def setUp(self):
@@ -732,3 +819,30 @@ class BarangAjaxJsonTest(TestCase):
         self.assertEqual(len(items), 1)
         self.assertIsNone(items[0]['foto_url'])
         self.assertEqual(items[0]['penjual']['username'], 'user_no_prof')
+
+    def test_katalog_json_menyertakan_dalam_proses_milik_penjual_saja(self):
+        """katalog_json konsisten dengan show_katalog: menyertakan dalam_proses milik user login saja."""
+        user_lain = User.objects.create_user(username='penjual_lain_json', password='password123')
+        barang_proses_sendiri = Barang.objects.create(
+            penjual=self.pemilik,
+            nama='Proses Milik Sendiri',
+            kategori=Barang.BUKU,
+            jenis=Barang.DONASI,
+            status=Barang.DALAM_PROSES,
+            foto=create_dummy_image('ps1.jpg'),
+        )
+        barang_proses_lain = Barang.objects.create(
+            penjual=user_lain,
+            nama='Proses Milik Orang Lain',
+            kategori=Barang.BUKU,
+            jenis=Barang.DONASI,
+            status=Barang.DALAM_PROSES,
+            foto=create_dummy_image('ps2.jpg'),
+        )
+
+        self.client.login(username='ajax_tester', password='password123')
+        res = self.client.get('/katalog/json/')
+        self.assertEqual(res.status_code, 200)
+        ids = {item['id'] for item in res.json()}
+        self.assertIn(str(barang_proses_sendiri.id), ids)
+        self.assertNotIn(str(barang_proses_lain.id), ids)

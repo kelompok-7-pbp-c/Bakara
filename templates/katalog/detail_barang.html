@@ -119,6 +119,10 @@
                                         {% endif %}
                                     </span>
                                 {% endif %}
+                            {% elif user.is_authenticated and sudah_berminat %}
+                                <span class="detail-kontak-locked" style="display:block; margin-top:8px; font-size:0.85rem; color:var(--color-muted); font-style:italic;">
+                                    Kontak WhatsApp belum dicantumkan oleh penjual.
+                                </span>
                             {% endif %}
                         </div>
                     {% endwith %}
@@ -134,20 +138,26 @@
                         </a>
 
                     {% elif user == barang.penjual %}
-                        <!-- PEMILIK: Edit & Hapus Listing -->
-                        <a href="{% url 'katalog:edit_barang' barang.pk %}" class="btn btn-ghost">
-                            Edit Listing
-                        </a>
-                        <form action="{% url 'katalog:hapus_barang' barang.pk %}" method="post"
-                              style="display:inline"
-                              onsubmit="return confirm('Yakin ingin menghapus listing ini?')">
-                            {% csrf_token %}
-                            <button type="submit" class="btn btn-danger">Hapus Listing</button>
-                        </form>
+                        <!-- PEMILIK: Edit & Hapus Listing (hanya jika belum terkunci) -->
+                        {% if barang.bisa_dimodifikasi %}
+                            <a href="{% url 'katalog:edit_barang' barang.pk %}" class="btn btn-ghost">
+                                Edit Listing
+                            </a>
+                            <form action="{% url 'katalog:hapus_barang' barang.pk %}" method="post"
+                                  style="display:inline"
+                                  onsubmit="return confirm('Yakin ingin menghapus listing ini?')">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-danger">Hapus Listing</button>
+                            </form>
+                        {% else %}
+                            <span class="form-help" style="font-style:italic;">
+                                Listing tidak dapat diubah atau dihapus karena sedang dalam proses atau sudah memiliki riwayat transaksi.
+                            </span>
+                        {% endif %}
 
                     {% else %}
                         <!-- BUKAN PEMILIK (Staff/Moderator atau Pembeli Biasa) -->
-                        {% if user.is_staff or user.is_superuser %}
+                        {% if barang.bisa_dimodifikasi and user.is_staff or barang.bisa_dimodifikasi and user.is_superuser %}
                         <!-- Aksi Moderasi Khusus Staff / Moderator -->
                         <div class="moderator-actions" style="display:inline-flex; gap:8px;">
                             <a href="{% url 'katalog:edit_barang' barang.pk %}" class="btn btn-ghost">

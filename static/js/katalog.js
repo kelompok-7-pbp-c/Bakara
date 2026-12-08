@@ -26,7 +26,8 @@ function debounce(fn, delay) {
   };
 }
 
-// Render Kartu Barang 
+const MAX_FOTO_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_HARGA_VALUE = 2000000000;
 
 const STATUS_LABELS = {
   tersedia: 'Tersedia',
@@ -34,12 +35,9 @@ const STATUS_LABELS = {
   selesai: 'Selesai',
 };
 
-/**
- * Render satu kartu barang dari data JSON.
- * Fallback foto menggunakan placeholder abu-abu netral minimalis (tanpa emoji).
- * @param {Object} b
- * @returns {string}
- */
+let currentFetchController = null;
+// Render Kartu Barang
+
 function renderKartuBarang(b) {
   const fotoHtml = b.foto_url
     ? `<img src="${escapeHtml(b.foto_url)}" alt="${escapeHtml(b.nama)}" loading="lazy">`
@@ -86,12 +84,8 @@ function renderKartuBarang(b) {
     </a>`;
 }
 
-// Fetch & Render Grid (AJAX) 
+// Fetch & Render Grid (AJAX)
 
-/**
- * Ambil parameter filter saat ini dari elemen DOM.
- * @returns {Object}
- */
 function getCurrentFilterParams() {
   return {
     q: document.getElementById('search-input')?.value.trim() || '',
@@ -101,16 +95,18 @@ function getCurrentFilterParams() {
   };
 }
 
-/**
- * Panggil endpoint API katalog_json secara asinkron dan perbarui container #barang-grid.
- * @param {Object} params
- */
 async function fetchBarang(params = null) {
   const grid = document.getElementById('barang-grid');
   if (!grid) return;
 
+  if (currentFetchController) {
+    currentFetchController.abort();
+  }
+  currentFetchController = new AbortController();
+  const { signal } = currentFetchController;
+
   const filterParams = params || getCurrentFilterParams();
-  const endpoint = window.KATALOG_JSON_URL || '/katalog/api/list/';
+  const endpoint = window.KATALOG_JSON_URL || '/katalog/json/';
   const url = new URL(endpoint, window.location.origin);
 
   Object.entries(filterParams).forEach(([k, v]) => {
@@ -121,6 +117,7 @@ async function fetchBarang(params = null) {
     grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><p>Memuat daftar barang…</p></div>';
     const res = await fetch(url.toString(), {
       headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      signal,
     });
 
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -144,11 +141,11 @@ async function fetchBarang(params = null) {
       grid.innerHTML = barangList.map(renderKartuBarang).join('');
     }
 
-    // Perbarui jumlah barang di meta bar
     const counter = document.querySelector('.katalog-count strong');
-    if (counter) counter.textContent = Array.isArray(data) ? data.length : (data.total || barangList.length);
+    if (counter) {
+      counter.textContent = Array.isArray(data) ? data.length : (data.total || barangList.length);
+    }
 
-    // Perbarui URL browser tanpa reload halaman
     if (window.history.replaceState) {
       const searchParams = new URLSearchParams();
       if (filterParams.q) searchParams.set('q', filterParams.q);
@@ -162,28 +159,26 @@ async function fetchBarang(params = null) {
       window.history.replaceState({}, '', newPath);
     }
   } catch (err) {
+    if (err.name === 'AbortError') return;
     console.error('[katalog.js] fetchBarang error:', err);
     grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1"><p>Gagal memuat data. Silakan muat ulang halaman.</p></div>';
   }
 }
 
-// Live Search, Dropdown Filter, & Reset 
+// Live Search, Dropdown Filter, & Reset
 
 function initToolbarControls() {
   const searchInput = document.getElementById('search-input');
   const filterForm = document.getElementById('katalog-filter-form');
   const resetBtn = document.getElementById('btn-reset-filter');
 
-  // Live search dengan debounce 300ms pada event 'input'
   if (searchInput) {
     const debouncedSearch = debounce(() => {
       fetchBarang(getCurrentFilterParams());
     }, 300);
-
     searchInput.addEventListener('input', debouncedSearch);
   }
 
-  // Filter dropdowns: Kategori, Jenis, Sorting memicu pembaruan instan pada event 'change'
   ['filter-kategori', 'filter-jenis', 'sort-select'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) {
@@ -193,7 +188,6 @@ function initToolbarControls() {
     }
   });
 
-  // Cegah submit form default (menggunakan asinkronus fetch)
   if (filterForm) {
     filterForm.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -201,7 +195,6 @@ function initToolbarControls() {
     });
   }
 
-  // Tombol Reset Filter: kembalikan semua filter ke kondisi awal dan refresh via AJAX
   if (resetBtn) {
     resetBtn.addEventListener('click', () => {
       if (searchInput) searchInput.value = '';
@@ -220,24 +213,7 @@ function initToolbarControls() {
   }
 }
 
-// Modal Upload Barang (AJAX) 
-window.openTambahBarangModal = function(e) {
-  if (e) {
-    e.preventDefault();
-    e.stopPropagation();
-  }
-  const modal = document.getElementById('modal-tambah-barang');
-  if (modal) {
-    modal.style.display = 'flex';
-    document.body.style.overflow = 'hidden';
-    const errBox = document.getElementById('ajax-form-errors');
-    if (errBox) errBox.innerHTML = '';
-    const firstInput = modal.querySelector('#ajax-nama');
-    if (firstInput) firstInput.focus();
-    return false;
-  }
-  return true;
-};
+// Modal Upload Barang (AJAX)
 
 function initTambahBarangModal() {
   const modal = document.getElementById('modal-tambah-barang');
@@ -247,23 +223,46 @@ function initTambahBarangModal() {
 
   if (!modal || !form) return;
 
-  // Tangkap klik pada semua tombol pemicu modal (toolbar maupun CTA bar)
-  const openButtons = document.querySelectorAll('#btn-open-modal-tambah, .btn-open-modal-tambah');
-  openButtons.forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      e.preventDefault();
-      modal.style.display = 'flex';
-      document.body.style.overflow = 'hidden';
-    });
-  });
+  const jenisSelect = form.querySelector('#ajax-jenis');
+  const hargaInput = form.querySelector('#ajax-harga');
+  const defaultHargaPlaceholder = hargaInput ? hargaInput.placeholder : '';
 
-  // Tutup modal
+  const syncHargaField = () => {
+    if (!jenisSelect || !hargaInput) return;
+    const isGratis = jenisSelect.value === 'donasi' || jenisSelect.value === 'pinjam';
+    hargaInput.disabled = isGratis;
+    if (isGratis) {
+      hargaInput.value = '';
+      hargaInput.placeholder = 'Tidak diperlukan untuk donasi atau pinjam';
+    } else {
+      hargaInput.placeholder = defaultHargaPlaceholder;
+    }
+  };
+
+  if (jenisSelect) {
+    jenisSelect.addEventListener('change', syncHargaField);
+  }
+
+  const openModal = (e) => {
+    if (e) e.preventDefault();
+    modal.style.display = 'flex';
+    document.body.style.overflow = 'hidden';
+    if (errBox) errBox.innerHTML = '';
+    syncHargaField();
+    const firstInput = modal.querySelector('#ajax-nama');
+    if (firstInput) firstInput.focus();
+  };
+
   const closeModal = () => {
     modal.style.display = 'none';
     document.body.style.overflow = '';
     form.reset();
+    syncHargaField();
     if (errBox) errBox.innerHTML = '';
   };
+
+  const openButtons = document.querySelectorAll('#btn-open-modal-tambah, .btn-open-modal-tambah');
+  openButtons.forEach((btn) => btn.addEventListener('click', openModal));
 
   if (closeBtn) closeBtn.addEventListener('click', closeModal);
   modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
@@ -271,23 +270,48 @@ function initTambahBarangModal() {
     if (e.key === 'Escape' && modal.style.display === 'flex') closeModal();
   });
 
-  // Submit via fetch()
+  const renderClientErrors = (items) => {
+    if (!errBox) return;
+    const html = items
+      .map(([field, msg]) => `<li><strong>${escapeHtml(field)}:</strong> ${escapeHtml(msg)}</li>`)
+      .join('');
+    errBox.innerHTML = `<ul class="ajax-error-list">${html}</ul>`;
+  };
+
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (errBox) errBox.innerHTML = '';
 
-    const submitBtn = form.querySelector('[type="submit"]');
-    const originalText = submitBtn.textContent;
-
-    // Validasi sisi klien: berkas foto wajib dipilih
+    // Pre-check sisi klien sebelum upload
+    const clientErrors = [];
+    const namaInput = form.querySelector('#ajax-nama');
     const fotoInput = form.querySelector('input[type="file"][name="foto"]');
-    if (!fotoInput || !fotoInput.files || fotoInput.files.length === 0) {
-      if (errBox) {
-        errBox.innerHTML = '<ul class="ajax-error-list"><li><strong>Foto:</strong> Foto barang wajib diunggah.</li></ul>';
+    const jenisVal = jenisSelect ? jenisSelect.value : 'jual';
+
+    if (!namaInput || !namaInput.value.trim()) {
+      clientErrors.push(['Nama', 'Nama barang tidak boleh kosong.']);
+    }
+    if (jenisVal === 'jual') {
+      const hargaNum = Number(hargaInput?.value);
+      if (!hargaInput?.value || Number.isNaN(hargaNum) || hargaNum <= 0) {
+        clientErrors.push(['Harga', 'Barang yang dijual wajib mencantumkan harga lebih dari Rp 0.']);
+      } else if (hargaNum > MAX_HARGA_VALUE) {
+        clientErrors.push(['Harga', 'Harga barang maksimal Rp 2.000.000.000.']);
       }
+    }
+    if (!fotoInput || !fotoInput.files || fotoInput.files.length === 0) {
+      clientErrors.push(['Foto', 'Foto barang wajib diunggah.']);
+    } else if (fotoInput.files[0].size > MAX_FOTO_SIZE_BYTES) {
+      clientErrors.push(['Foto', 'Ukuran berkas foto tidak boleh melebihi 5 MB.']);
+    }
+
+    if (clientErrors.length > 0) {
+      renderClientErrors(clientErrors);
       return;
     }
 
+    const submitBtn = form.querySelector('[type="submit"]');
+    const originalText = submitBtn.textContent;
     submitBtn.disabled = true;
     submitBtn.textContent = 'Mengunggah…';
 
@@ -296,28 +320,61 @@ function initTambahBarangModal() {
       const res = await fetch(form.action, {
         method: 'POST',
         body: formData,
-        headers: { 'X-CSRFToken': formData.get('csrfmiddlewaretoken') },
+        headers: {
+          'X-CSRFToken': formData.get('csrfmiddlewaretoken'),
+          'X-Requested-With': 'XMLHttpRequest',
+        },
       });
+
+      // Sesi habis: Django @login_required mengembalikan redirect ke halaman login
+      if (res.redirected && res.url.includes('/login')) {
+        if (errBox) {
+          errBox.innerHTML =
+            '<p class="form-error">Sesi login telah berakhir. Silakan muat ulang halaman dan masuk kembali.</p>';
+        }
+        return;
+      }
 
       if (res.status === 201) {
         closeModal();
-        // Muat ulang daftar barang via AJAX
+        const ctaBar = document.querySelector('.katalog-cta-bar');
+        if (ctaBar) ctaBar.remove();
         await fetchBarang(getCurrentFilterParams());
         showNotification('Barang berhasil diunggah!', 'success');
-      } else {
+        return;
+      }
+
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
         const data = await res.json();
         if (errBox && data.errors) {
           const msgs = Object.entries(data.errors)
-            .flatMap(([field, errs]) => errs.map((err) => `<li><strong>${escapeHtml(field)}:</strong> ${escapeHtml(err)}</li>`))
+            .flatMap(([field, errs]) =>
+              errs.map((err) => `<li><strong>${escapeHtml(field)}:</strong> ${escapeHtml(err)}</li>`)
+            )
             .join('');
           errBox.innerHTML = `<ul class="ajax-error-list">${msgs}</ul>`;
         } else if (errBox) {
           errBox.innerHTML = '<p class="form-error">Periksa kembali isian formulir Anda.</p>';
         }
+      } else if (res.status === 401 || res.status === 403) {
+        if (errBox) {
+          errBox.innerHTML =
+            '<p class="form-error">Sesi atau token keamanan tidak valid. Silakan muat ulang halaman.</p>';
+        }
+      } else if (res.status === 413) {
+        if (errBox) {
+          errBox.innerHTML =
+            '<p class="form-error">Ukuran berkas foto terlalu besar. Maksimum 5 MB.</p>';
+        }
+      } else if (errBox) {
+        errBox.innerHTML = '<p class="form-error">Terjadi kesalahan pada server. Coba lagi.</p>';
       }
     } catch (err) {
       console.error('[katalog.js] submit error:', err);
-      if (errBox) errBox.innerHTML = '<p class="form-error">Terjadi kesalahan pada server. Coba lagi.</p>';
+      if (errBox) {
+        errBox.innerHTML = '<p class="form-error">Gagal terhubung ke server. Periksa koneksimu dan coba lagi.</p>';
+      }
     } finally {
       submitBtn.disabled = false;
       submitBtn.textContent = originalText;
@@ -325,7 +382,7 @@ function initTambahBarangModal() {
   });
 }
 
-// Notification Toast 
+// Notification Toast
 
 function showNotification(message, type = 'info') {
   const toast = document.createElement('div');
@@ -340,8 +397,15 @@ function showNotification(message, type = 'info') {
   }, 3000);
 }
 
-//  Initialization 
+// Initialization
 document.addEventListener('DOMContentLoaded', () => {
   initToolbarControls();
   initTambahBarangModal();
+});
+
+// Sinkronisasi ulang grid jika halaman dipulihkan dari browser bfcache (mis. setelah hapus barang & tekan Back)
+window.addEventListener('pageshow', (e) => {
+  if (e.persisted) {
+    fetchBarang(getCurrentFilterParams());
+  }
 });
