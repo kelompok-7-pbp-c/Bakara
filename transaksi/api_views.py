@@ -1,6 +1,7 @@
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication, TokenAuthentication
 from rest_framework.decorators import (
@@ -69,12 +70,27 @@ def transaksi_list(request):
         data = serializer.data
         return Response({'transaksi': data, 'total': len(data)})
 
-    serializer = TransaksiSerializer(
-        data=request.data,
-        context={'request': request},
-    )
-    serializer.is_valid(raise_exception=True)
-    serializer.save(pembeli=request.user)
+    with transaction.atomic():
+        serializer = TransaksiSerializer(
+            data=request.data,
+            context={'request': request},
+        )
+        serializer.is_valid(raise_exception=True)
+        barang = Barang.objects.select_for_update().get(
+            pk=serializer.validated_data['barang'].pk
+        )
+        if barang.status != Barang.TERSEDIA:
+            return Response(
+                {'barang': ['Barang ini sudah tidak tersedia.']},
+                status=status.HTTP_409_CONFLICT,
+            )
+        try:
+            serializer.save(pembeli=request.user, barang=barang)
+        except IntegrityError:
+            return Response(
+                {'detail': 'Kamu sudah memiliki transaksi aktif untuk barang ini.'},
+                status=status.HTTP_409_CONFLICT,
+            )
     return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
@@ -82,39 +98,54 @@ def transaksi_list(request):
 @authentication_classes([SessionAuthentication, TokenAuthentication])
 @permission_classes([IsPembeliOrPenjual])
 def transaksi_detail(request, transaksi_id):
-    transaksi = get_object_or_404(
-        Transaksi.objects.select_related(
-            'barang',
-            'barang__penjual',
-            'barang__penjual__profile',
-            'pembeli',
-            'pembeli__profile',
-        ),
-        pk=transaksi_id,
-    )
-
-    permission = IsPembeliOrPenjual()
-    if not permission.has_object_permission(request, None, transaksi):
-        raise PermissionDenied(permission.message)
-
     if request.method in ('GET', 'HEAD'):
+        transaksi = get_object_or_404(
+            Transaksi.objects.select_related(
+                'barang',
+                'barang__penjual',
+                'barang__penjual__profile',
+                'pembeli',
+                'pembeli__profile',
+            ),
+            pk=transaksi_id,
+        )
+        permission = IsPembeliOrPenjual()
+        if not permission.has_object_permission(request, None, transaksi):
+            raise PermissionDenied(permission.message)
         serializer = TransaksiSerializer(transaksi, context={'request': request})
         return Response(serializer.data)
 
-    if not transaksi.bisa_dibatalkan_oleh(request.user):
-        return Response(
-            {'detail': 'Transaksi ini tidak dapat dibatalkan.'},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-
     with transaction.atomic():
+        transaksi = get_object_or_404(
+            Transaksi.objects.select_for_update().select_related(
+                'barang',
+                'barang__penjual',
+                'barang__penjual__profile',
+                'pembeli',
+                'pembeli__profile',
+            ),
+            pk=transaksi_id,
+        )
+        barang = Barang.objects.select_for_update().get(pk=transaksi.barang_id)
+        transaksi.barang = barang
+
+        permission = IsPembeliOrPenjual()
+        if not permission.has_object_permission(request, None, transaksi):
+            raise PermissionDenied(permission.message)
+
+        if not transaksi.bisa_dibatalkan_oleh(request.user):
+            return Response(
+                {'detail': 'Transaksi ini tidak dapat dibatalkan.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         status_awal = transaksi.status
         transaksi.status = Transaksi.DIBATALKAN
         transaksi.save(update_fields=['status', 'diperbarui_pada'])
 
-        if status_awal == Transaksi.DISETUJUI and transaksi.barang.status != Barang.SELESAI:
-            transaksi.barang.status = Barang.TERSEDIA
-            transaksi.barang.save(update_fields=['status', 'diperbarui_pada'])
+        if status_awal == Transaksi.DISETUJUI and barang.status != Barang.SELESAI:
+            barang.status = Barang.TERSEDIA
+            barang.save(update_fields=['status', 'diperbarui_pada'])
 
     serializer = TransaksiSerializer(transaksi, context={'request': request})
     return Response(serializer.data)
@@ -124,21 +155,31 @@ def transaksi_detail(request, transaksi_id):
 @authentication_classes([SessionAuthentication, TokenAuthentication])
 @permission_classes([IsPembeliOrPenjual])
 def transaksi_aksi(request, transaksi_id):
-    transaksi = get_object_or_404(
-        Transaksi.objects.select_related('barang', 'barang__penjual'),
-        pk=transaksi_id,
-    )
-
-    permission = IsPembeliOrPenjual()
-    if not permission.has_object_permission(request, None, transaksi):
-        raise PermissionDenied(permission.message)
-
-    aksi = request.data.get('aksi', '').strip()
+    raw_aksi = request.data.get('aksi', '') if hasattr(request.data, 'get') else ''
+    if not isinstance(raw_aksi, str):
+        return Response(
+            {'aksi': ['Aksi harus berupa teks.']},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    aksi = raw_aksi.strip()
     user = request.user
 
     with transaction.atomic():
+        transaksi = get_object_or_404(
+            Transaksi.objects.select_for_update().select_related(
+                'barang', 'barang__penjual'
+            ),
+            pk=transaksi_id,
+        )
+        barang = Barang.objects.select_for_update().get(pk=transaksi.barang_id)
+        transaksi.barang = barang
+
+        permission = IsPembeliOrPenjual()
+        if not permission.has_object_permission(request, None, transaksi):
+            raise PermissionDenied(permission.message)
+
         if aksi == 'setujui':
-            if transaksi.barang.penjual != user:
+            if barang.penjual != user:
                 raise PermissionDenied('Hanya penjual yang dapat menyetujui transaksi.')
 
             if not transaksi.bisa_disetujui_oleh(user):
@@ -148,23 +189,23 @@ def transaksi_aksi(request, transaksi_id):
                 )
 
             sudah_ada_disetujui = Transaksi.objects.filter(
-                barang=transaksi.barang,
+                barang=barang,
                 status=Transaksi.DISETUJUI,
             ).exclude(pk=transaksi.pk).exists()
 
-            if sudah_ada_disetujui or transaksi.barang.status != Barang.TERSEDIA:
+            if sudah_ada_disetujui or barang.status != Barang.TERSEDIA:
                 return Response(
                     {'detail': 'Barang ini sudah dalam proses serah terima dengan orang lain.'},
                     status=status.HTTP_409_CONFLICT,
                 )
 
             transaksi.status = Transaksi.DISETUJUI
-            transaksi.barang.status = Barang.DALAM_PROSES
+            barang.status = Barang.DALAM_PROSES
             transaksi.save(update_fields=['status', 'diperbarui_pada'])
-            transaksi.barang.save(update_fields=['status', 'diperbarui_pada'])
+            barang.save(update_fields=['status', 'diperbarui_pada'])
 
         elif aksi == 'tolak':
-            if transaksi.barang.penjual != user:
+            if barang.penjual != user:
                 raise PermissionDenied('Hanya penjual yang dapat menolak transaksi.')
 
             if not transaksi.bisa_ditolak_oleh(user):
@@ -177,16 +218,16 @@ def transaksi_aksi(request, transaksi_id):
             transaksi.save(update_fields=['status', 'diperbarui_pada'])
 
             ada_disetujui = Transaksi.objects.filter(
-                barang=transaksi.barang,
+                barang=barang,
                 status=Transaksi.DISETUJUI,
             ).exclude(pk=transaksi.pk).exists()
 
-            if not ada_disetujui and transaksi.barang.status != Barang.SELESAI:
-                transaksi.barang.status = Barang.TERSEDIA
-                transaksi.barang.save(update_fields=['status', 'diperbarui_pada'])
+            if not ada_disetujui and barang.status != Barang.SELESAI:
+                barang.status = Barang.TERSEDIA
+                barang.save(update_fields=['status', 'diperbarui_pada'])
 
         elif aksi == 'selesai':
-            if transaksi.barang.penjual != user:
+            if barang.penjual != user:
                 raise PermissionDenied('Hanya penjual yang dapat menyelesaikan transaksi.')
 
             if not transaksi.bisa_diselesaikan_oleh(user):
@@ -196,9 +237,18 @@ def transaksi_aksi(request, transaksi_id):
                 )
 
             transaksi.status = Transaksi.SELESAI
-            transaksi.barang.status = Barang.SELESAI
+            barang.status = Barang.SELESAI
             transaksi.save(update_fields=['status', 'diperbarui_pada'])
-            transaksi.barang.save(update_fields=['status', 'diperbarui_pada'])
+            barang.save(update_fields=['status', 'diperbarui_pada'])
+
+            # Tutup otomatis transaksi MENUNGGU lain pada barang yang sama agar tidak menggantung.
+            Transaksi.objects.filter(
+                barang=barang,
+                status=Transaksi.MENUNGGU,
+            ).exclude(pk=transaksi.pk).update(
+                status=Transaksi.DITOLAK,
+                diperbarui_pada=timezone.now(),
+            )
 
         elif aksi == 'batalkan':
             if not transaksi.bisa_dibatalkan_oleh(user):
@@ -211,9 +261,9 @@ def transaksi_aksi(request, transaksi_id):
             transaksi.status = Transaksi.DIBATALKAN
             transaksi.save(update_fields=['status', 'diperbarui_pada'])
 
-            if status_awal == Transaksi.DISETUJUI and transaksi.barang.status != Barang.SELESAI:
-                transaksi.barang.status = Barang.TERSEDIA
-                transaksi.barang.save(update_fields=['status', 'diperbarui_pada'])
+            if status_awal == Transaksi.DISETUJUI and barang.status != Barang.SELESAI:
+                barang.status = Barang.TERSEDIA
+                barang.save(update_fields=['status', 'diperbarui_pada'])
 
         else:
             valid_aksi = ['setujui', 'tolak', 'selesai', 'batalkan']
