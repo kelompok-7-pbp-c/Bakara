@@ -1,6 +1,6 @@
 import uuid
 
-
+from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication, TokenAuthentication
@@ -52,33 +52,40 @@ def review_list(request):
     serializer = ReviewSerializer(data=request.data, context={"request": request})
     serializer.is_valid(raise_exception=True)
 
-    transaksi = get_object_or_404(
-        Transaksi.objects.select_related("barang__penjual", "pembeli"),
-        pk=serializer.validated_data["transaksi"].pk,
-    )
-    penjual = transaksi.barang.penjual
+    try:
+        with transaction.atomic():
+            transaksi = get_object_or_404(
+                Transaksi.objects.select_related("barang__penjual", "pembeli").select_for_update(),
+                pk=serializer.validated_data["transaksi"].pk,
+            )
+            penjual = transaksi.barang.penjual
 
-    if request.user.id == penjual.id:
-        raise PermissionDenied(
-            "Penjual tidak dapat memberikan ulasan untuk transaksi ini."
-        )
+            if request.user.id == penjual.id:
+                raise PermissionDenied(
+                    "Penjual tidak dapat memberikan ulasan untuk transaksi ini."
+                )
 
-    if request.user.id != transaksi.pembeli_id:
-        raise PermissionDenied(
-            "Hanya pembeli pada transaksi ini yang dapat memberikan ulasan."
-        )
+            if request.user.id != transaksi.pembeli_id:
+                raise PermissionDenied(
+                    "Hanya pembeli pada transaksi ini yang dapat memberikan ulasan."
+                )
 
-    if not transaksi.is_selesai:
-        raise ValidationError(
-            {"transaksi": ["Ulasan hanya bisa dibuat setelah transaksi selesai."]}
-        )
+            if not transaksi.is_selesai:
+                raise ValidationError(
+                    {"transaksi": ["Ulasan hanya bisa dibuat setelah transaksi selesai."]}
+                )
 
-    if Review.objects.filter(transaksi=transaksi, reviewer=request.user).exists():
+            if Review.objects.filter(transaksi=transaksi, reviewer=request.user).exists():
+                raise ValidationError(
+                    {"transaksi": ["Kamu sudah memberi ulasan untuk transaksi ini."]}
+                )
+
+            serializer.save(reviewer=request.user, reviewee=penjual)
+    except IntegrityError:
         raise ValidationError(
             {"transaksi": ["Kamu sudah memberi ulasan untuk transaksi ini."]}
         )
 
-    serializer.save(reviewer=request.user, reviewee=penjual)
     return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
