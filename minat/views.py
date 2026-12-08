@@ -14,6 +14,7 @@ from .queries import (
     pesan_transaksi_aktif_barang,
     transaksi_aktif_pembeli,
 )
+from . import layanan
 from .tampilan import BATAS_MINAT, FILTER_STATUS, siapkan_kartu
 
 
@@ -34,31 +35,15 @@ def tandai_minat(request, barang_id):
     # Jika ID tidak cocok dengan barang yang ada, hentikan dengan respons 404.
     barang = get_object_or_404(Barang, pk=barang_id)
 
-    # Penjual tidak dapat menjadi peminat barang miliknya sendiri.
-    if barang.penjual_id == request.user.id:
-        messages.error(
-            request, 'Kamu tidak bisa menandai minat pada barang sendiri.')
-    # Minat baru hanya boleh dicatat saat barang masih tersedia.
-    elif barang.status != Barang.TERSEDIA:
-        messages.error(request, 'Barang ini sudah tidak tersedia.')
-    elif daftar_minat_aktif().filter(pembeli=request.user).count() >= 3:
-        messages.error(
-            request, 'Kamu tidak boleh meminati lebih dari 3 barang')
-    elif MinatBarang.objects.filter(barang=barang, pembeli=request.user).exists():
-        messages.info(request, 'Kamu sudah menandai minat pada barang ini.')
+    # Semua pengecekan (barang sendiri, status, duplikat, kuota) dan
+    # penguncian baris ada di layanan.tandai_minat, sama dengan API.
+    hasil = layanan.tandai_minat(barang, request.user)
+    if hasil.hasil == layanan.DIBUAT:
+        messages.success(request, hasil.pesan)
+    elif hasil.hasil == layanan.SUDAH_ADA:
+        messages.info(request, hasil.pesan)
     else:
-        # get_or_create mencegah catatan ganda untuk pembeli dan barang yang sama.
-        _, dibuat = MinatBarang.objects.get_or_create(
-            barang=barang,
-            pembeli=request.user,
-        )
-        # Nilai dibuat menunjukkan apakah catatan baru saja berhasil dibuat.
-        if dibuat:
-            messages.success(
-                request, 'Minat kamu berhasil dicatat. Lihat kontak penjual di halaman Minat & Kontak.')
-        else:
-            messages.info(
-                request, 'Kamu sudah menandai minat pada barang ini.')
+        messages.error(request, hasil.pesan)
 
     return redirect('katalog:detail_barang', pk=barang.pk)
 
@@ -141,7 +126,7 @@ def proses_transaksi(request, minat_id):
                 request, 'Barang ini sudah diproses atau tidak tersedia.')
         # Cegah transaksi baru jika barang sudah memiliki transaksi aktif, dan
         # beri tahu penjual apa yang harus dilakukan lebih dulu.
-        elif (pesan := pesan_transaksi_aktif_barang(barang)):
+        elif (pesan := pesan_transaksi_aktif_barang(barang, minat.pembeli)):
             messages.error(request, pesan)
         else:
             # Penjual memilih peminat ini: buat transaksi dengan status disetujui.

@@ -412,3 +412,37 @@ class HalamanMinatSelarasTests(TestCase):
         self.assertEqual(response.context['peran_awal'], 'penjual')
         self.assertContains(response, 'Menunggu Dipilih')
         self.assertContains(response, 'Pilih &amp; Proses')
+
+
+class TandaiMinatUrutanCekTests(TestCase):
+    """3.3: web dan API memakai urutan cek yang sama (duplikat sebelum kuota)."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.penjual = User.objects.create_user(
+            username='penjual', password='password-kuat-123')
+        cls.pembeli = User.objects.create_user(
+            username='pembeli', password='password-kuat-123')
+        cls.barang = [
+            Barang.objects.create(
+                penjual=cls.penjual, nama=f'Barang {i}', kategori=Barang.BUKU,
+                jenis=Barang.JUAL, kondisi=Barang.BAIK, harga=1000,
+                foto='barang_photos/x.jpg',
+            )
+            for i in range(4)
+        ]
+
+    def test_tandai_ulang_saat_kuota_penuh_memberi_info_sudah_menandai(self):
+        for barang in self.barang[:3]:
+            MinatBarang.objects.create(barang=barang, pembeli=self.pembeli)
+        self.client.force_login(self.pembeli)
+
+        response = self.client.post(
+            reverse('minat:tandai_minat', args=[self.barang[0].pk]), follow=True)
+        self.assertContains(response, 'Kamu sudah menandai minat pada barang ini.')
+        self.assertNotContains(response, 'lebih dari 3 barang')
+
+        response = self.client.post(
+            reverse('minat:tandai_minat', args=[self.barang[3].pk]), follow=True)
+        self.assertContains(response, 'Kamu tidak boleh meminati lebih dari 3 barang.')
+        self.assertEqual(MinatBarang.objects.filter(pembeli=self.pembeli).count(), 3)

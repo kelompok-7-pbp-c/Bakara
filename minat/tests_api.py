@@ -128,3 +128,59 @@ class MinatAPITest(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
         self.assertIn('lain_api', response.data['detail'])
         self.assertIn('Transaksi', response.data['detail'])
+
+
+class MinatAPIAuditTest(APITestCase):
+    """Regresi audit bug modul minat (Fase 3)."""
+
+    def setUp(self):
+        self.penjual = User.objects.create_user(username='penjual_audit', password='password-api')
+        self.pembeli = User.objects.create_user(username='pembeli_audit', password='password-api')
+        self.list_url = reverse('minat_api:minat-list')
+        self.client.force_authenticate(self.pembeli)
+
+    def _barang(self, nama):
+        return Barang.objects.create(
+            penjual=self.penjual, nama=nama, kategori=Barang.BUKU,
+            jenis=Barang.JUAL, kondisi=Barang.BAIK, harga=1000, foto='x.jpg',
+        )
+
+    def test_barang_bukan_uuid_atau_kosong_dijawab_400(self):
+        # 3.1: sebelumnya ValidationError Django lolos menjadi 500.
+        for payload in [{'barang': 'bukan-uuid'}, {'barang': ''}, {}, {'barang': None}, {'barang': 123}]:
+            response = self.client.post(self.list_url, payload, format='json')
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, payload)
+            self.assertEqual(response.data['barang'], ['ID barang tidak valid.'])
+
+    def test_uuid_valid_tapi_tidak_ada_dijawab_404(self):
+        response = self.client.post(self.list_url, {'barang': str(uuid.uuid4())}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_minat_ulang_saat_kuota_penuh_tetap_200(self):
+        # 3.3: cek duplikat dilakukan sebelum cek kuota, sama dengan web.
+        barang = [self._barang(f'B{i}') for i in range(3)]
+        for b in barang:
+            MinatBarang.objects.create(barang=b, pembeli=self.pembeli)
+        response = self.client.post(self.list_url, {'barang': str(barang[0].pk)}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        baru = self.client.post(self.list_url, {'barang': str(self._barang('B4').pk)}, format='json')
+        self.assertEqual(baru.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_total_sama_dengan_jumlah_data(self):
+        # 3.4: total dihitung dari data yang sudah diambil.
+        for i in range(2):
+            MinatBarang.objects.create(barang=self._barang(f'T{i}'), pembeli=self.pembeli)
+        response = self.client.get(self.list_url)
+        self.assertEqual(response.data['total'], len(response.data['minat']))
+        self.assertEqual(response.data['total'], 2)
+
+    def test_proses_peminat_yang_sudah_mengajukan_diarahkan_ke_transaksi(self):
+        # 3.5: pesan khusus bila peminat yang dipilih sendiri sudah mengajukan.
+        barang = self._barang('Meja')
+        minat = MinatBarang.objects.create(barang=barang, pembeli=self.pembeli)
+        Transaksi.objects.create(barang=barang, pembeli=self.pembeli, status=Transaksi.MENUNGGU)
+        self.client.force_authenticate(self.penjual)
+        response = self.client.post(reverse('minat_api:minat-proses-transaksi', args=[minat.pk]))
+        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+        self.assertIn('sudah mengajukan transaksi', response.data['detail'])
+        self.assertIn('Setujui pengajuannya', response.data['detail'])
