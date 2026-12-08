@@ -49,15 +49,16 @@
                     <h2 id="review-form-title" class="review-panel-title">Tulis Ulasan</h2>
                     <p id="review-form-hint" class="review-form-hint">Pilih transaksi di tab Menunggu untuk menulis ulasan, atau tekan Edit pada ulasan yang sudah kamu berikan.</p>
 
-                    <form id="review-form" method="post" action="" class="hide">
+                    <form id="review-form" method="post" action="" class="hide" novalidate>
                         {% csrf_token %}
                         <p id="review-form-target" class="review-form-target"></p>
+                        <p id="review-form-error" class="form-error hide" role="alert"></p>
 
                         <div class="form-group">
                             <p class="review-field-label">Rating</p>
                             <div class="star-input">
                                 {% for n in "54321" %}
-                                <input type="radio" name="rating" id="star-{{ n }}" value="{{ n }}" required>
+                                <input type="radio" name="rating" id="star-{{ n }}" value="{{ n }}">
                                 <label for="star-{{ n }}" title="{{ n }} bintang">★</label>
                                 {% endfor %}
                             </div>
@@ -104,6 +105,7 @@
     const formTitle = document.getElementById('review-form-title');
     const formHint = document.getElementById('review-form-hint');
     const formTarget = document.getElementById('review-form-target');
+    const formError = document.getElementById('review-form-error');
     const formCancel = document.getElementById('review-form-cancel');
 
     function escapeHtml(value) {
@@ -245,8 +247,19 @@
         reviewForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
 
+    function clearFormError() {
+        formError.textContent = '';
+        formError.classList.add('hide');
+    }
+
+    function showFormError(message) {
+        formError.textContent = message;
+        formError.classList.remove('hide');
+    }
+
     function closeForm() {
         reviewForm.reset();
+        clearFormError();
         reviewForm.classList.add('hide');
         formHint.classList.remove('hide');
         formTitle.textContent = 'Tulis Ulasan';
@@ -254,6 +267,7 @@
 
     function openCreateForm(item) {
         reviewForm.reset();
+        clearFormError();
         reviewForm.action = CREATE_URL_BASE.replace(NIL_UUID, item.transaksi_id);
         formTitle.textContent = 'Tulis Ulasan';
         formTarget.textContent = `${item.barang_nama} · transaksi dengan ${item.pihak_nama}`;
@@ -262,6 +276,7 @@
 
     function openEditForm(item) {
         reviewForm.reset();
+        clearFormError();
         reviewForm.action = EDIT_URL_BASE.replace(NIL_UUID, item.id);
         formTitle.textContent = 'Edit Ulasan';
         formTarget.textContent = `${item.barang_nama} · untuk ${item.pihak_nama}`;
@@ -288,8 +303,22 @@
             updateCounts();
             renderList();
 
+            const urlParams = new URLSearchParams(window.location.search);
+
+            // Cek parameter 'transaksi' untuk langsung membuka form ulasan dari halaman Transaksi
+            const createTargetId = urlParams.get('transaksi');
+            if (createTargetId) {
+                const index = reviewData.menunggu.findIndex(item => item.transaksi_id === createTargetId);
+                if (index !== -1) {
+                    currentTab = 'menunggu';
+                    tabButtons.forEach(b => b.classList.toggle('active', b.dataset.tab === 'menunggu'));
+                    renderList();
+                    openCreateForm(reviewData.menunggu[index]);
+                }
+            }
+
             // Cek parameter 'view_transaksi' untuk melihat ulasan yang sudah dibuat
-            const viewTargetId = new URLSearchParams(window.location.search).get('view_transaksi');
+            const viewTargetId = urlParams.get('view_transaksi');
             if (viewTargetId) {
                 const index = reviewData.diberikan.findIndex(item => item.transaksi_id === viewTargetId);
                 if (index !== -1) {
@@ -326,6 +355,25 @@
 
         if (btn.dataset.action === 'tulis') openCreateForm(reviewData.menunggu[index]);
         if (btn.dataset.action === 'edit') openEditForm(reviewData.diberikan[index]);
+    });
+
+    reviewForm.addEventListener('submit', event => {
+        clearFormError();
+        const selectedRating = reviewForm.querySelector('input[name="rating"]:checked');
+        if (!selectedRating) {
+            event.preventDefault();
+            showFormError('Pilih rating bintang (1–5) terlebih dahulu.');
+            return;
+        }
+        const komentarValue = document.getElementById('id_komentar').value.replace(/\r\n/g, '\n').trim();
+        if (komentarValue.length > 500) {
+            event.preventDefault();
+            showFormError('Ulasan maksimal 500 karakter.');
+        }
+    });
+
+    reviewForm.querySelectorAll('input[name="rating"]').forEach(radio => {
+        radio.addEventListener('change', clearFormError);
     });
 
     formCancel.addEventListener('click', closeForm);

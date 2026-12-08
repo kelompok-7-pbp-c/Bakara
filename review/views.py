@@ -1,6 +1,7 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
+from django.db import IntegrityError, transaction
 from django.db.models import Avg, Count, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -45,37 +46,42 @@ def show_review(request):
 @login_required(login_url='/auth/login/')
 @require_POST
 def create_review(request, transaksi_id):
-    transaksi = get_object_or_404(
-        Transaksi.objects.select_related('barang', 'pembeli'),
-        pk=transaksi_id,
-    )
-    penjual = transaksi.barang.penjual
+    try:
+        with transaction.atomic():
+            transaksi = get_object_or_404(
+                Transaksi.objects.select_related('barang__penjual', 'pembeli').select_for_update(),
+                pk=transaksi_id,
+            )
+            penjual = transaksi.barang.penjual
 
-    if request.user.id == penjual.id:
-        messages.error(request, 'Penjual tidak dapat memberikan ulasan untuk transaksi ini.')
-        return redirect('review:show_review')
-    
-    if request.user.id != transaksi.pembeli_id:
-        raise PermissionDenied
+            if request.user.id == penjual.id:
+                messages.error(request, 'Penjual tidak dapat memberikan ulasan untuk transaksi ini.')
+                return redirect('review:show_review')
 
-    if not transaksi.is_selesai:
-        messages.error(request, 'Ulasan hanya bisa dibuat setelah transaksi selesai.')
-        return redirect('review:show_review')
+            if request.user.id != transaksi.pembeli_id:
+                raise PermissionDenied
 
-    if Review.objects.filter(transaksi=transaksi, reviewer=request.user).exists():
+            if not transaksi.is_selesai:
+                messages.error(request, 'Ulasan hanya bisa dibuat setelah transaksi selesai.')
+                return redirect('review:show_review')
+
+            if Review.objects.filter(transaksi=transaksi, reviewer=request.user).exists():
+                messages.info(request, 'Kamu sudah memberi ulasan untuk transaksi ini.')
+                return redirect('review:show_review')
+
+            form = ReviewForm(request.POST)
+            if not form.is_valid():
+                _kirim_error_form(request, form)
+                return redirect('review:show_review')
+
+            review = form.save(commit=False)
+            review.transaksi = transaksi
+            review.reviewer = request.user
+            review.reviewee = penjual if request.user.id == transaksi.pembeli_id else transaksi.pembeli
+            review.save()
+    except IntegrityError:
         messages.info(request, 'Kamu sudah memberi ulasan untuk transaksi ini.')
         return redirect('review:show_review')
-
-    form = ReviewForm(request.POST)
-    if not form.is_valid():
-        _kirim_error_form(request, form)
-        return redirect('review:show_review')
-
-    review = form.save(commit=False)
-    review.transaksi = transaksi
-    review.reviewer = request.user
-    review.reviewee = penjual if request.user.id == transaksi.pembeli_id else transaksi.pembeli
-    review.save()
 
     messages.success(request, 'Ulasan berhasil dikirim. Terima kasih!')
     return redirect('review:show_review')
@@ -122,19 +128,13 @@ def get_review_json(request):
         reviewer=request.user
     ).select_related('reviewee__profile', 'transaksi__barang')
 
-    # Transaksi selesai yang menunggu ulasan:
-    # HANYA untuk Pembeli (jika user adalah penjual, query menunggu dikosongkan/di-exclude)
-    if Transaksi.objects.filter(barang__penjual=request.user).exists() and not Transaksi.objects.filter(pembeli=request.user).exists():
-        # Jika user murni penjual pada transaksi tersebut, tidak ada daftar "menunggu" ulasan dari dia
-        menunggu = Transaksi.objects.none()
-    else:
-        # Jika sebagai pembeli, tampilkan transaksi selesai miliknya yang belum diulas
-        menunggu = Transaksi.objects.filter(
-            pembeli=request.user,
-            status=Transaksi.SELESAI,
-        ).exclude(
-            review__reviewer=request.user
-        ).select_related('barang', 'pembeli__profile', 'barang__penjual__profile')
+    # Transaksi selesai yang menunggu ulasan (khusus sebagai pembeli)
+    menunggu = Transaksi.objects.filter(
+        pembeli=request.user,
+        status=Transaksi.SELESAI,
+    ).exclude(
+        review__reviewer=request.user
+    ).select_related('barang', 'pembeli__profile', 'barang__penjual__profile')
 
     ringkasan = diterima.aggregate(rata_rata=Avg('rating'), total=Count('id'))
     jumlah_per_rating = {
@@ -143,10 +143,14 @@ def get_review_json(request):
     }
     sebaran = {str(n): jumlah_per_rating.get(n, 0) for n in range(1, 6)}
     
-    rating = request.GET.get("rating","").strip()
-    if rating :
-
-        diterima = diterima.filter(rating = rating)
+    rating = request.GET.get("rating", "").strip()
+    if rating:
+        if not rating.isdigit() or int(rating) not in (1, 2, 3, 4, 5):
+            return JsonResponse(
+                {'error': 'Rating harus berupa angka 1 sampai 5.'},
+                status=400,
+            )
+        diterima = diterima.filter(rating=int(rating))
        
 
 

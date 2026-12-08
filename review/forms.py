@@ -1,4 +1,5 @@
 from django import forms
+from django.utils.html import strip_tags
 
 from .models import Review
 
@@ -28,7 +29,9 @@ class ReviewForm(forms.ModelForm):
         self.fields['komentar'].required = False
 
     def clean_komentar(self):
-        komentar = self.cleaned_data.get('komentar', '').strip()
+        raw_komentar = self.cleaned_data.get('komentar', '')
+        normalized = raw_komentar.replace('\r\n', '\n').replace('\r', '\n')
+        komentar = strip_tags(normalized).strip()
         if len(komentar) > self.MAX_KOMENTAR:
             raise forms.ValidationError(
                 f'Ulasan maksimal {self.MAX_KOMENTAR} karakter.'
