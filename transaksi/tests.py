@@ -595,3 +595,34 @@ class TransaksiTest(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["transaksi"][0]["barang_foto"], "")
+
+    def test_update_transaction_status_selesai_rejects_other_pending_transactions(self):
+        self.transaksi.status = Transaksi.DISETUJUI
+        self.transaksi.save()
+        self.barang.status = Barang.DALAM_PROSES
+        self.barang.save()
+
+        pembeli_lain = User.objects.create_user(
+            username="pembeli_lain_test",
+            password="password123",
+            email="pembeli_lain@ui.ac.id",
+        )
+        other_trx = Transaksi.objects.create(
+            barang=self.barang,
+            pembeli=pembeli_lain,
+            status=Transaksi.MENUNGGU,
+        )
+
+        self.client.login(username="penjual_test", password="password123")
+        response = self.client.post(
+            reverse("transaksi:update_transaction_status", args=[self.transaksi.id]),
+            {"aksi": "selesai"},
+        )
+
+        self.assertRedirects(response, reverse("transaksi:show_transaction"))
+        self.transaksi.refresh_from_db()
+        other_trx.refresh_from_db()
+        self.barang.refresh_from_db()
+        self.assertEqual(self.transaksi.status, Transaksi.SELESAI)
+        self.assertEqual(self.barang.status, Barang.SELESAI)
+        self.assertEqual(other_trx.status, Transaksi.DITOLAK)

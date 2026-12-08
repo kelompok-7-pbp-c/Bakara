@@ -1,4 +1,5 @@
 from django.utils import timezone
+from django.utils.html import strip_tags
 from rest_framework import serializers
 
 from katalog.models import Barang
@@ -70,6 +71,14 @@ class TransaksiSerializer(serializers.ModelSerializer):
             'dibuat_pada',
             'diperbarui_pada',
         ]
+
+    def validate_catatan_pembeli(self, value):
+        cleaned = strip_tags(value or '').strip()
+        if len(cleaned) > 500:
+            raise serializers.ValidationError(
+                'Catatan pembeli maksimal 500 karakter.'
+            )
+        return cleaned
 
     def validate_barang(self, value):
         request = self.context.get('request')
