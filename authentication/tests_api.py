@@ -473,6 +473,7 @@ class AuthSecurityTests(APITestCase):
     def test_nonaktifkan_akun(self):
         seller = User.objects.create_user('penjual', 'penjual@ui.ac.id', PASSWORD)
         item = self._barang(seller)
+        Barang.objects.filter(pk=item.pk).update(status=Barang.DALAM_PROSES)
         MinatBarang.objects.create(barang=item, pembeli=self.user)
         client = self._token_client()
         self.assertEqual(client.delete(self.profile_url).status_code, 400)
@@ -485,6 +486,29 @@ class AuthSecurityTests(APITestCase):
         self.assertEqual(client.get(self.profile_url).status_code, 403)
         self.assertEqual(self.client.post(
             self.token_url, {'username': 'kesya_ui', 'password': PASSWORD}).status_code, 401)
+
+    def test_login_akun_nonaktif_diberi_tahu_hanya_jika_password_benar(self):
+        User.objects.filter(pk=self.user.pk).update(is_active=False)
+        for identifier in ('kesya_ui', 'kesya@ui.ac.id'):
+            right = {'username': identifier, 'password': PASSWORD}
+            wrong = right | {'password': 'salah'}
+            text = 'Akun ini sudah dinonaktifkan.'
+            self.assertEqual(self.client.post(self.token_url, right).data['message'], text)
+            self.assertNotEqual(self.client.post(self.token_url, wrong).data['message'], text)
+            self.assertContains(self.client.post(reverse('authentication:login'), right), text)
+            self.assertNotContains(self.client.post(reverse('authentication:login'), wrong), text)
+
+    def test_temuan_audit_username_dan_spasi(self):
+        # Username beda huruf besar/kecil ditolak di web, spasi login diabaikan.
+        self.client.post(reverse('authentication:register'), {
+            'username': 'KESYA_UI', 'email': 'lain@ui.ac.id', 'password1': PASSWORD, 'password2': PASSWORD})
+        self.assertFalse(User.objects.filter(email='lain@ui.ac.id').exists())
+        padded = {'username': '  kesya@ui.ac.id ', 'password': PASSWORD}
+        self.assertEqual(self.client.post(self.token_url, padded).status_code, 200)
+        self.assertEqual(self.client.post(reverse('authentication:login'), padded).status_code, 302)
+
+    def test_whatsapp_tanpa_angka_tidak_membuat_link(self):
+        self.assertEqual(Profile(whatsapp='-').whatsapp_link, '')
 
     def test_nonaktifkan_akun_dari_web_mengeluarkan_mobile(self):
         mobile = self._token_client()

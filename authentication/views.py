@@ -11,7 +11,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from authentication.deactivation import deactivate_account
+from authentication.deactivation import INACTIVE_MESSAGE, deactivate_account
 from authentication.forms import LoginForm, ProfileForm, RegisterForm
 from authentication.models import Profile
 
@@ -55,9 +55,9 @@ def _get_or_create_sso_user(sso_username):
     if user:
         return user
 
-    candidate, suffix = username, 1
+    candidate, suffix = username[:150], 1
     while User.objects.filter(username__iexact=candidate).exists():
-        candidate = f'{username}{suffix}'
+        candidate = f'{username[:150 - len(str(suffix))]}{suffix}'
         suffix += 1
 
     user = User(username=candidate, email=email)
@@ -155,7 +155,7 @@ def login_sso(request):
 
     user = _get_or_create_sso_user(sso_username)
     if not user.is_active:
-        messages.error(request, 'Akun ini sudah dinonaktifkan.')
+        messages.error(request, INACTIVE_MESSAGE)
         return redirect('authentication:login')
     _prefill_profile_from_sso(user, attributes or {})
     login(request, user, backend='django.contrib.auth.backends.ModelBackend')

@@ -26,7 +26,7 @@ from rest_framework.authtoken.models import Token
 from rest_framework.response import Response
 
 from . import login_guard
-from .deactivation import deactivate_account
+from .deactivation import INACTIVE_MESSAGE, deactivate_account, is_deactivated
 from .models import Profile, User
 from .serializers import LoginSerializer, ProfileSerializer, RegisterSerializer, UserSummarySerializer
 from .views import _build_sso_client, _get_or_create_sso_user, _prefill_profile_from_sso, sso_welcome_message
@@ -79,6 +79,8 @@ def _authenticate_credentials(request):
         return None, Response({'status': False, 'message': login_guard.BLOCKED_MESSAGE}, status=429)
     user = authenticate(request, username=username, password=serializer.validated_data['password'])
     if user is None:
+        if is_deactivated(username, serializer.validated_data['password']):
+            return None, Response({'status': False, 'message': INACTIVE_MESSAGE}, status=401)
         login_guard.record_failure(username)
         # Pesan sama dengan form login web (AuthenticationForm).
         message = AuthenticationForm.error_messages['invalid_login'] % {

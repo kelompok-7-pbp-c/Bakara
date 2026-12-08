@@ -9,6 +9,13 @@ from minat.models import MinatBarang
 from transaksi.models import Transaksi
 
 SUCCESS_MESSAGE = 'Akun kamu sudah dinonaktifkan.'
+INACTIVE_MESSAGE = 'Akun ini sudah dinonaktifkan.'
+
+
+def is_deactivated(username, password):
+    """True hanya jika password benar, supaya status akun orang lain tidak bocor."""
+    user = User.objects.filter(username=username, is_active=False).first()
+    return user is not None and user.check_password(password)
 
 
 def deactivate_account(user, confirm):
@@ -25,7 +32,7 @@ def deactivate_account(user, confirm):
         if Barang.objects.filter(penjual=user).exclude(status=Barang.SELESAI).exists():
             return 409, 'Hapus dulu barang kamu yang masih tampil di katalog.'
         # Kontaknya tidak perlu lagi terlihat oleh pemilik barang yang diminati.
-        MinatBarang.objects.filter(pembeli=user, barang__status=Barang.TERSEDIA).delete()
+        MinatBarang.objects.filter(pembeli=user).delete()
         Token.objects.filter(user=user).delete()
         user.is_active = False
         user.save(update_fields=['is_active'])
