@@ -1,3 +1,5 @@
+import uuid
+
 from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
@@ -16,6 +18,7 @@ from .queries import (
     pesan_transaksi_aktif_barang,
     transaksi_aktif_pembeli,
 )
+from . import layanan
 from .permissions import IsAuthenticatedMinatParticipant
 from .serializers import MinatBarangSerializer
 
@@ -36,22 +39,30 @@ def minat_list(request):
         elif peran:
             raise ValidationError({'peran': ['Pilih pembeli atau penjual.']})
         serializer = MinatBarangSerializer(queryset.order_by('-dibuat_pada'), many=True, context={'request': request})
-        return Response({'minat': serializer.data, 'total': queryset.count()})
+        # len(data) memakai hasil yang sudah diambil, tanpa query COUNT kedua.
+        data = serializer.data
+        return Response({'minat': data, 'total': len(data)})
 
     barang_id = request.data.get('barang')
-    barang = get_object_or_404(Barang, pk=barang_id)
-    if barang.penjual_id == request.user.id:
-        raise PermissionDenied('Kamu tidak bisa menandai minat pada barang sendiri.')
-    if barang.status != Barang.TERSEDIA:
-        raise ValidationError({'barang': ['Barang ini sudah tidak tersedia.']})
-    existing = MinatBarang.objects.filter(barang=barang, pembeli=request.user).first()
-    if existing:
-        serializer = MinatBarangSerializer(existing, context={'request': request})
-        return Response(serializer.data, status=status.HTTP_200_OK)
-    if daftar_minat_aktif().filter(pembeli=request.user).count() >= 3:
-        raise ValidationError({'barang': ['Kamu tidak boleh meminati lebih dari 3 barang.']})
-    minat = MinatBarang.objects.create(barang=barang, pembeli=request.user)
-    return Response(MinatBarangSerializer(minat, context={'request': request}).data, status=status.HTTP_201_CREATED)
+    try:
+        # ID kosong atau bukan UUID dijawab 400, bukan 500 dari get_object_or_404.
+        barang_uuid = uuid.UUID(str(barang_id or ''))
+    except (TypeError, ValueError, AttributeError):
+        raise ValidationError({'barang': ['ID barang tidak valid.']})
+    barang = get_object_or_404(Barang, pk=barang_uuid)
+
+    # Pengecekan dan penguncian sama dengan halaman web (minat/layanan.py).
+    hasil = layanan.tandai_minat(barang, request.user)
+    if hasil.hasil == layanan.BARANG_SENDIRI:
+        raise PermissionDenied(hasil.pesan)
+    if hasil.hasil in (layanan.TIDAK_TERSEDIA, layanan.KUOTA_PENUH):
+        raise ValidationError({'barang': [hasil.pesan]})
+    kode = (status.HTTP_201_CREATED if hasil.hasil == layanan.DIBUAT
+            else status.HTTP_200_OK)
+    return Response(
+        MinatBarangSerializer(hasil.minat, context={'request': request}).data,
+        status=kode,
+    )
 
 
 @api_view(['GET', 'HEAD', 'DELETE'])
@@ -83,7 +94,7 @@ def minat_proses_transaksi(request, minat_id):
         barang = Barang.objects.select_for_update().get(pk=minat.barang_id)
         if barang.status != Barang.TERSEDIA:
             return Response({'detail': 'Barang ini sudah diproses atau tidak tersedia.'}, status=status.HTTP_409_CONFLICT)
-        pesan = pesan_transaksi_aktif_barang(barang)
+        pesan = pesan_transaksi_aktif_barang(barang, minat.pembeli)
         if pesan:
             return Response({'detail': pesan}, status=status.HTTP_409_CONFLICT)
         transaksi = Transaksi.objects.create(barang=barang, pembeli=minat.pembeli, status=Transaksi.DISETUJUI)

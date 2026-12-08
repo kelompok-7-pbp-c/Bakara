@@ -46,14 +46,24 @@ def transaksi_aktif_pembeli(barang, pembeli):
     ).first()
 
 
-def pesan_transaksi_aktif_barang(barang):
-    """Pesan penolakan jika barang sudah punya transaksi aktif, atau None."""
+def pesan_transaksi_aktif_barang(barang, pembeli=None):
+    """Pesan penolakan jika barang sudah punya transaksi aktif, atau None.
+
+    ``pembeli`` adalah peminat yang ingin dipilih penjual. Jika justru dia
+    yang sudah mengajukan transaksi, penjual cukup menyetujuinya di halaman
+    Transaksi, jadi pesannya dibuat langsung ke situ.
+    """
     aktif = Transaksi.objects.filter(
         barang=barang, status__in=STATUS_TRANSAKSI_AKTIF,
     ).select_related('pembeli').order_by('-dibuat_pada').first()
     if aktif is None:
         return None
     if aktif.status == Transaksi.MENUNGGU:
+        if pembeli is not None and aktif.pembeli_id == pembeli.pk:
+            return (
+                f'{aktif.pembeli.username} sudah mengajukan transaksi untuk '
+                'barang ini. Setujui pengajuannya di halaman Transaksi.'
+            )
         return (
             f'Masih ada pengajuan transaksi dari {aktif.pembeli.username} yang '
             'menunggu konfirmasi. Setujui atau tolak pengajuan itu dulu di '
