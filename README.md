@@ -168,7 +168,8 @@ Dokumentasi penggunaan asisten kecerdasan buatan (AI) oleh anggota tim dalam pro
 
 ## API Autentikasi & Profil
 
-API memakai sesi Django (`sessionid`), sama seperti modul API lainnya. Semua URL
+Web memakai sesi Django (`sessionid`), aplikasi mobile memakai header
+`Authorization: Token <token>` tanpa cookie dan CSRF. Semua URL
 berawalan `/api/v1/auth/` dan respons data memakai JSON.
 
 | Method | Endpoint | Kegunaan |
@@ -180,6 +181,14 @@ berawalan `/api/v1/auth/` dan respons data memakai JSON.
 | GET | `profile/` | Membaca profil pengguna yang sedang login. |
 | PUT | `profile/` | Memperbarui profil dengan seluruh field wajib. |
 | PATCH | `profile/` | Memperbarui sebagian field profil. |
+| DELETE | `profile/` | Menonaktifkan akun sendiri; kirim `confirm` berisi username. 409 jika masih ada barang di katalog atau transaksi berjalan. |
+| POST | `token/` | Login mobile, mengembalikan `token`. |
+| POST | `token/register/` | Registrasi dari mobile. |
+| GET | `sso/login/` | Memulai login SSO UI dari mobile (PKCE). |
+| POST | `sso/token/` | Menukar kode SSO sekali pakai dengan `token`. |
+
+Login dengan password dibatasi 10 kegagalan per akun dalam 5 menit (respons 429
+di API). Di server, isi environment variable `SECRET_KEY` dengan nilai rahasia.
 
 Registrasi menerima `username`, `email`, `password`, `password_confirm`, dan
 `full_name` opsional. Nama field form web `password1`/`password2` juga diterima.
@@ -193,8 +202,8 @@ web: angkatan 1950 hingga tahun berjalan, normalisasi WhatsApp menjadi `08…`,
 serta ID LINE 4–20 karakter. Foto menggunakan multipart, format JPG/PNG/WEBP,
 maksimal 2 MB. Identitas akun dan field hasil perhitungan hanya dapat dibaca.
 
-Klien perlu menyimpan cookie dari setiap respons, mengirim cookie sesi pada
-request berikutnya, serta mengirim header `X-CSRFToken` pada POST/PUT/PATCH.
+Untuk klien yang memakai sesi: simpan cookie dari setiap respons, kirim cookie sesi pada
+request berikutnya, serta kirim header `X-CSRFToken` pada POST/PUT/PATCH.
 Ambil token awal dari `GET /api/v1/auth/csrf/`. Setelah login berhasil, gunakan
 `csrfToken` baru dari respons login karena token dirotasi. Pada browser lintas
 origin, gunakan `credentials: 'include'`; origin juga harus diizinkan oleh

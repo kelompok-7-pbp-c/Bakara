@@ -4,6 +4,8 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from django.contrib.auth import get_user_model
+from django.core import signing
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from django.urls import reverse
@@ -11,6 +13,11 @@ from django.utils import timezone
 from PIL import Image
 from rest_framework.test import APIClient, APITestCase
 
+from katalog.models import Barang
+from minat.models import MinatBarang
+from transaksi.models import Transaksi
+
+from . import login_guard
 from .models import Profile
 
 User = get_user_model()
@@ -305,12 +312,12 @@ class MobileSsoAPITests(APITestCase):
 
     def test_flutter_web_callback_dan_kode_kedaluwarsa(self, cas_client):
         cas_client.return_value.verify_ticket.return_value = ('budi', {}, None)
-        response = self._start(cas_client, ticket='ST-1',
-                               redirect_uri='http://localhost:5050/auth.html')
+        with patch('authentication.api_views.SSO_CODE_MAX_AGE', -1):
+            response = self._start(cas_client, ticket='ST-1',
+                                   redirect_uri='http://localhost:5050/auth.html')
         self.assertTrue(response['Location'].startswith('http://localhost:5050/auth.html?code='))
         code, _ = self._code_from(response)
-        with patch('authentication.api_views.SSO_CODE_MAX_AGE', -1):
-            expired = self.client.post(self.exchange_url, {'code': code, 'code_verifier': self.verifier})
+        expired = self.client.post(self.exchange_url, {'code': code, 'code_verifier': self.verifier})
         self.assertEqual(expired.status_code, 400)
         for bad in ('', 'bukan-kode', code + 'x'):
             self.assertEqual(self.client.post(self.exchange_url, {
@@ -394,3 +401,111 @@ class MobileTokenAPITests(APITestCase):
             HTTP_ACCESS_CONTROL_REQUEST_HEADERS='authorization',
         )
         self.assertIn('authorization', response['Access-Control-Allow-Headers'])
+
+
+class AuthSecurityTests(APITestCase):
+    """Celah yang pernah ditemukan; jangan sampai terbuka lagi."""
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.user = User.objects.create_user('kesya_ui', 'kesya@ui.ac.id', PASSWORD)
+        self.token_url = reverse('authentication_api:api_token_login')
+        self.sso_token_url = reverse('authentication_api:api_sso_token')
+        self.profile_url = reverse('authentication_api:api_profile')
+
+    def test_kode_sso_tidak_bisa_dipalsukan_dengan_secret_key(self):
+        from authentication.api_views import _pkce_challenge
+        verifier = 'v' * 43
+        forged = signing.dumps({'uid': str(self.user.pk), 'll': '', 'cc': _pkce_challenge(verifier)},
+                               salt='authentication.sso.mobile', compress=True)
+        # Kunci sesi web biasa juga bukan kode SSO.
+        self.client.force_login(self.user)
+        session_key = self.client.session.session_key
+        for code in (forged, session_key):
+            response = APIClient().post(self.sso_token_url, {'code': code, 'code_verifier': verifier})
+            self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.client.get(self.profile_url).status_code, 200)
+
+    def test_body_sso_bukan_objek_tidak_membuat_server_error(self):
+        self.assertEqual(self.client.post(self.sso_token_url, [], format='json').status_code, 400)
+
+    def test_tebak_password_dibatasi_walau_ip_dipalsukan(self):
+        for i in range(login_guard.MAX_FAILURES):
+            # Username dan email menuju akun yang sama, jadi jatahnya digabung.
+            identifier = 'kesya_ui' if i % 2 else 'KESYA@ui.ac.id'
+            response = self.client.post(self.token_url, {'username': identifier, 'password': 'salah'},
+                                        HTTP_X_FORWARDED_FOR=f'10.0.0.{i}')
+            self.assertEqual(response.status_code, 401)
+        credentials = {'username': 'kesya_ui', 'password': PASSWORD}
+        blocked = self.client.post(self.token_url, credentials, HTTP_X_FORWARDED_FOR='10.9.9.9')
+        self.assertEqual(blocked.status_code, 429)
+        self.assertEqual(blocked.data['message'], login_guard.BLOCKED_MESSAGE)
+        # Form login web memakai hitungan yang sama.
+        web = self.client.post(reverse('authentication:login'), credentials)
+        self.assertContains(web, login_guard.BLOCKED_MESSAGE)
+        login_guard.reset('kesya_ui')
+        self.assertEqual(self.client.post(self.token_url, credentials).status_code, 200)
+
+    def test_username_tidak_boleh_email_orang_lain(self):
+        url = reverse('authentication_api:api_token_register')
+        data = {'email': 'baru@ui.ac.id', 'password1': PASSWORD, 'password2': PASSWORD}
+        bad = self.client.post(url, data | {'username': 'rektor@ui.ac.id'}, format='json')
+        self.assertEqual(bad.status_code, 400)
+        self.assertIn('username', bad.data['errors'])
+        self.assertEqual(self.client.post(url, data | {'username': 'baru@ui.ac.id'}, format='json').status_code, 201)
+
+    def test_whatsapp_hanya_angka_latin(self):
+        self.client.force_authenticate(self.user)
+        self.assertEqual(self.client.patch(
+            self.profile_url, {'whatsapp': '08\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668'}, format='json',
+        ).status_code, 400)
+        self.assertEqual(self.client.patch(
+            self.profile_url, {'whatsapp': '0812\u0663\u0664\u0665\u0666\u0667\u0668'}, format='json',
+        ).status_code, 400)
+
+    def _token_client(self):
+        token = self.client.post(self.token_url, {'username': 'kesya_ui', 'password': PASSWORD}).data['token']
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f'Token {token}')
+        return client
+
+    def test_nonaktifkan_akun(self):
+        seller = User.objects.create_user('penjual', 'penjual@ui.ac.id', PASSWORD)
+        item = self._barang(seller)
+        MinatBarang.objects.create(barang=item, pembeli=self.user)
+        client = self._token_client()
+        self.assertEqual(client.delete(self.profile_url).status_code, 400)
+        self.assertEqual(client.delete(self.profile_url, [], format='json').status_code, 400)
+        response = client.delete(self.profile_url, {'confirm': 'kesya_ui'}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_active)
+        self.assertFalse(MinatBarang.objects.filter(pembeli=self.user).exists())
+        self.assertEqual(client.get(self.profile_url).status_code, 403)
+        self.assertEqual(self.client.post(
+            self.token_url, {'username': 'kesya_ui', 'password': PASSWORD}).status_code, 401)
+
+    def test_nonaktifkan_ditolak_saat_masih_ada_barang_atau_transaksi(self):
+        seller = User.objects.create_user('penjual', 'penjual@ui.ac.id', PASSWORD)
+        client = self._token_client()
+        own = self._barang(self.user)
+        confirm = {'confirm': 'kesya_ui'}
+        self.assertEqual(client.delete(self.profile_url, confirm, format='json').status_code, 409)
+        own.delete()
+        Transaksi.objects.create(barang=self._barang(seller), pembeli=self.user)
+        self.assertEqual(client.delete(self.profile_url, confirm, format='json').status_code, 409)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+
+    def _barang(self, owner):
+        return Barang.objects.create(penjual=owner, nama='Lampu', deskripsi='Lampu belajar',
+                                     harga=10000, lokasi='Depok')
+
+    @patch('authentication.views.CASClient')
+    def test_sso_web_menolak_akun_nonaktif(self, cas_client):
+        User.objects.filter(pk=self.user.pk).update(is_active=False)
+        cas_client.return_value.verify_ticket.return_value = ('kesya', {}, None)
+        response = self.client.get(reverse('authentication:login_sso'), {'ticket': 'ST-1'}, follow=True)
+        self.assertContains(response, 'Akun ini sudah dinonaktifkan.')
+        self.assertNotIn('_auth_user_id', self.client.session)
