@@ -5,6 +5,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
 from django.utils import timezone
 
+from authentication import login_guard
 from authentication.models import Profile
 
 
@@ -30,6 +31,16 @@ class RegisterForm(UserCreationForm):
             raise forms.ValidationError('Email ini sudah terdaftar.')
         return email
 
+    def clean(self):
+        cleaned_data = super().clean()
+        # Username berbentuk email hanya boleh email miliknya sendiri, supaya
+        # tidak bisa menyamar sebagai mahasiswa lain.
+        username = cleaned_data.get('username') or ''
+        email = cleaned_data.get('email')
+        if email and '@' in username and username.lower() != email:
+            self.add_error('username', 'Username tidak boleh memakai email lain.')
+        return cleaned_data
+
 
 class LoginForm(AuthenticationForm):
     username = forms.CharField(label='Username atau Email')
@@ -41,7 +52,18 @@ class LoginForm(AuthenticationForm):
             user = User.objects.filter(email__iexact=identifier).first()
             if user:
                 self.cleaned_data['username'] = user.username
-        return super().clean()
+        username = self.cleaned_data.get('username')
+        if not username or not self.cleaned_data.get('password'):
+            return super().clean()
+        if login_guard.is_blocked(username):
+            raise forms.ValidationError(login_guard.BLOCKED_MESSAGE, code='login_blocked')
+        try:
+            cleaned_data = super().clean()
+        except forms.ValidationError:
+            login_guard.record_failure(username)
+            raise
+        login_guard.reset(username)
+        return cleaned_data
 
 
 class ProfileForm(forms.ModelForm): 
@@ -102,7 +124,7 @@ class ProfileForm(forms.ModelForm):
     def clean_whatsapp(self):
         # Hapus spasi dan tanda hubung, lalu normalisasi ke format 08xx.
         number = re.sub(r'[\s-]', '', self.cleaned_data['whatsapp'])
-        match = re.fullmatch(r'(?:\+?62|0)(8\d{7,12})', number)
+        match = re.fullmatch(r'(?:\+?62|0)(8[0-9]{7,12})', number)
         if not match:
             raise forms.ValidationError(
                 'Nomor WhatsApp tidak valid. Contoh: 081234567890.'

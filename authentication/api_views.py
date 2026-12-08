@@ -10,7 +10,9 @@ from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.signals import user_logged_in
 from django.contrib.auth.forms import AuthenticationForm
-from django.core import signing
+from django.contrib.sessions.backends.db import SessionStore
+from django.db import transaction
+from django.db.models import Q
 from django.http import HttpResponseBadRequest, HttpResponseRedirect
 from django.middleware.csrf import get_token
 from django.utils.crypto import constant_time_compare
@@ -25,6 +27,11 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.authtoken.models import Token
 from rest_framework.response import Response
 
+from katalog.models import Barang
+from minat.models import MinatBarang
+from transaksi.models import Transaksi
+
+from . import login_guard
 from .models import Profile, User
 from .serializers import LoginSerializer, ProfileSerializer, RegisterSerializer, UserSummarySerializer
 from .views import _build_sso_client, _get_or_create_sso_user, _prefill_profile_from_sso, sso_welcome_message
@@ -73,14 +80,43 @@ def _authenticate_credentials(request):
         user = User.objects.filter(email__iexact=identifier).first()
         if user:
             username = user.username
+    if login_guard.is_blocked(username):
+        return None, Response({'status': False, 'message': login_guard.BLOCKED_MESSAGE}, status=429)
     user = authenticate(request, username=username, password=serializer.validated_data['password'])
     if user is None:
+        login_guard.record_failure(username)
         # Pesan sama dengan form login web (AuthenticationForm).
         message = AuthenticationForm.error_messages['invalid_login'] % {
             'username': User._meta.get_field(User.USERNAME_FIELD).verbose_name,
         }
         return None, Response({'status': False, 'message': message}, status=401)
+    login_guard.reset(username)
     return user, None
+
+
+def _deactivate(request):
+    """Nonaktifkan akun sendiri (soft delete): riwayat transaksi & ulasan tetap ada."""
+    data = request.data if hasattr(request.data, 'get') else {}
+    if data.get('confirm') != request.user.username:
+        return Response({'status': False, 'message': 'Ketik username kamu untuk konfirmasi.'}, status=400)
+    with transaction.atomic():
+        user = User.objects.select_for_update().get(pk=request.user.pk)
+        if Transaksi.objects.filter(
+            Q(pembeli=user) | Q(barang__penjual=user),
+            status__in=[Transaksi.MENUNGGU, Transaksi.DISETUJUI],
+        ).exists():
+            return Response({'status': False, 'message':
+                             'Selesaikan atau batalkan transaksi yang masih berjalan dulu.'}, status=409)
+        if Barang.objects.filter(penjual=user).exclude(status=Barang.SELESAI).exists():
+            return Response({'status': False, 'message':
+                             'Hapus dulu barang kamu yang masih tampil di katalog.'}, status=409)
+        # Kontaknya tidak perlu lagi terlihat oleh pemilik barang yang diminati.
+        MinatBarang.objects.filter(pembeli=user, barang__status=Barang.TERSEDIA).delete()
+        Token.objects.filter(user=user).delete()
+        user.is_active = False
+        user.save(update_fields=['is_active'])
+    logout(request)
+    return Response({'status': True, 'message': 'Akun kamu sudah dinonaktifkan.'})
 
 
 def _welcome_back(user):
@@ -152,11 +188,13 @@ def api_logout(request):
     return Response({'status': True, 'message': f'Logout berhasil untuk {username}.'})
 
 
-@api_view(['GET', 'PUT', 'PATCH'])
+@api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
 @authentication_classes([SessionAuthentication, TokenAuthentication])
 @permission_classes([IsAuthenticated])
 @parser_classes([JSONParser, FormParser, MultiPartParser])
 def api_profile(request):
+    if request.method == 'DELETE':
+        return _deactivate(request)
     profile, _ = Profile.objects.get_or_create(user=request.user)
     if request.method == 'GET':
         return Response({'status': True, 'profile': ProfileSerializer(
@@ -182,10 +220,14 @@ def api_profile(request):
 #    browser diarahkan ke redirect_uri?code=<kode sekali pakai>.
 # 3. Aplikasi menukar kode lewat POST sso/exchange/ beserta code_verifier
 #    (PKCE) sehingga sesi login tersimpan di aplikasi, bukan di browser.
+#
+# Kode berupa kunci acak yang datanya disimpan di database (tabel sesi Django),
+# bukan data bertanda tangan SECRET_KEY, jadi tidak bisa dipalsukan dari luar.
 # ---------------------------------------------------------------------------
-SSO_CODE_SALT = 'authentication.sso.mobile'
+SSO_CODE_FIELD = 'sso_mobile_code'
 SSO_CODE_MAX_AGE = 300  # detik
 SSO_FAILED_MESSAGE = 'Login SSO UI gagal. Silakan coba lagi.'
+_SSO_CODE_RE = re.compile(r'[a-z0-9]{32}')
 _PKCE_CHALLENGE_RE = re.compile(r'[A-Za-z0-9_-]{43}')
 _PKCE_VERIFIER_RE = re.compile(r'[A-Za-z0-9._~-]{43,128}')
 
@@ -219,9 +261,13 @@ def _pkce_challenge(verifier):
     return base64.urlsafe_b64encode(digest).rstrip(b'=').decode('ascii')
 
 
-def _last_login_marker(user):
-    # last_login berubah setiap login, sehingga kode tidak bisa dipakai ulang.
-    return user.last_login.isoformat() if user.last_login else ''
+def _create_sso_code(user, challenge):
+    store = SessionStore()
+    store[SSO_CODE_FIELD] = {'uid': str(user.pk), 'cc': challenge}
+    store.set_expiry(SSO_CODE_MAX_AGE)
+    store.create()
+    # create() membuat kunci dan menyimpan data di atas sekaligus.
+    return store.session_key
 
 
 @require_GET
@@ -247,27 +293,24 @@ def api_sso_login(request):
     if not user.is_active:
         return _AppRedirect(_with_query(redirect_uri, error='sso_failed'))
     _prefill_profile_from_sso(user, attributes or {})
-    code = signing.dumps(
-        {'uid': str(user.pk), 'll': _last_login_marker(user), 'cc': challenge},
-        salt=SSO_CODE_SALT, compress=True,
-    )
-    return _AppRedirect(_with_query(redirect_uri, code=code))
+    return _AppRedirect(_with_query(redirect_uri, code=_create_sso_code(user, challenge)))
 
 
 def _user_from_sso_code(request):
+    if not hasattr(request.data, 'get'):
+        return None
     code = str(request.data.get('code', ''))
     verifier = str(request.data.get('code_verifier', ''))
-    try:
-        payload = signing.loads(code, salt=SSO_CODE_SALT, max_age=SSO_CODE_MAX_AGE)
-    except signing.BadSignature:
+    if not _SSO_CODE_RE.fullmatch(code) or not _PKCE_VERIFIER_RE.fullmatch(verifier):
         return None
-    if (not isinstance(payload, dict) or not _PKCE_VERIFIER_RE.fullmatch(verifier)
-            or not constant_time_compare(_pkce_challenge(verifier), payload.get('cc', ''))):
+    payload = SessionStore(session_key=code).get(SSO_CODE_FIELD)
+    if not payload or not constant_time_compare(_pkce_challenge(verifier), payload['cc']):
         return None
-    user = User.objects.filter(pk=payload.get('uid'), is_active=True).first()
-    if user is None or _last_login_marker(user) != payload.get('ll'):
+    # Sekali pakai: hanya request yang berhasil menghapus baris ini yang lolos.
+    deleted, _ = SessionStore.get_model_class().objects.filter(session_key=code).delete()
+    if not deleted:
         return None
-    return user
+    return User.objects.filter(pk=payload['uid'], is_active=True).first()
 
 
 def _sso_welcome(user):

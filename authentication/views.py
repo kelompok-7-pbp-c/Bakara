@@ -153,6 +153,9 @@ def login_sso(request):
         return redirect('authentication:login')
 
     user = _get_or_create_sso_user(sso_username)
+    if not user.is_active:
+        messages.error(request, 'Akun ini sudah dinonaktifkan.')
+        return redirect('authentication:login')
     _prefill_profile_from_sso(user, attributes or {})
     login(request, user, backend='django.contrib.auth.backends.ModelBackend')
 
