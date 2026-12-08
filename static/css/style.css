@@ -368,53 +368,6 @@ ol {
 
 
 /* =========================================
-   BENEFITS BAR
-   ========================================= */
-.benefits-bar {
-    background-color: var(--color-surface);
-    padding:          20px 0;
-}
-
-.benefits-bar .container {
-    display:         flex;
-    align-items:     center;
-    justify-content: center;
-    gap:             var(--spacing-3xl);
-}
-
-.benefit-item {
-    display:     flex;
-    align-items: center;
-    gap:         var(--spacing-sm);
-}
-
-.benefit-icon {
-    width:            36px;
-    height:           36px;
-    background-color: var(--color-accent-light);
-    border-radius:    var(--radius-sm);
-    display:          flex;
-    align-items:      center;
-    justify-content:  center;
-    font-size:        18px;
-    flex-shrink:      0;
-}
-
-.benefit-label strong {
-    display:     block;
-    font-size:   14px;
-    font-weight: 700;
-    color:       var(--color-primary);
-}
-
-.benefit-label span {
-    display:   block;
-    font-size: 12px;
-    color:     var(--color-secondary);
-}
-
-
-/* =========================================
    ALERTS (Django Messages)
    ========================================= */
 .alert {
@@ -931,18 +884,23 @@ ol {
         max-width: 100%;
     }
 
+    .hero {
+        padding: var(--spacing-2xl) 0;
+    }
+
+    .hero h1 {
+        font-size: 32px;
+    }
+
     .hero-desc {
         margin-left:  auto;
         margin-right: auto;
+        font-size:    15px;
     }
 
     .hero-visual {
         max-width: 400px;
         width:     100%;
-    }
-
-    .benefits-bar .container {
-        gap: var(--spacing-xl);
     }
 }
 
@@ -1035,26 +993,6 @@ ol {
 
     .nav-toggle:checked ~ .nav-toggle-label span:nth-child(3) {
         transform: translateY(-8px) rotate(-45deg);
-    }
-
-    /* Hero mobile */
-    .hero {
-        padding: var(--spacing-2xl) 0;
-    }
-
-    .hero h1 {
-        font-size: 32px;
-    }
-
-    .hero-desc {
-        font-size: 15px;
-    }
-
-    /* Benefits bar mobile */
-    .benefits-bar .container {
-        flex-direction: column;
-        gap:            var(--spacing-md);
-        align-items:    flex-start;
     }
 }
 
@@ -2285,19 +2223,6 @@ textarea.form-input {
     font-weight: 600;
     color: var(--color-secondary, #5B7EA6);
     margin: 0;
-}
-
-.transaksi-badges {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 4px;
-    flex-shrink: 0;
-}
-
-.transaksi-badges .badge {
-    border-radius: var(--radius-sm, 6px);
-    padding: 4px 10px;
 }
 
 .badge-status {
