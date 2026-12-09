@@ -1,4 +1,3 @@
-
 {% extends 'base.html' %}
 
 {% block title %}Rating &amp; Ulasan - Bakara{% endblock title %}
@@ -8,13 +7,18 @@
 <main class="review-section">
     <div class="container">
         <header class="transaksi-header">
-            <h1 class="transaksi-title">Rating &amp; Ulasan</h1>
-            <p class="transaksi-subtitle">Lihat ulasan yang kamu terima, kelola ulasan yang kamu berikan, dan tulis ulasan untuk transaksi yang sudah selesai.</p>
+            <h1 id="review-page-title" class="transaksi-title">Rating &amp; Ulasan</h1>
+            <p id="review-page-subtitle" class="transaksi-subtitle">Lihat ulasan yang kamu terima, kelola ulasan yang kamu berikan, dan tulis ulasan untuk transaksi yang sudah selesai.</p>
         </header>
+
+        <div id="review-focus-bar" class="transaksi-actions hide" style="margin-bottom: 1rem;">
+            <a href="{% url 'transaksi:show_transaction' %}" class="btn btn-ghost">&larr; Kembali ke Transaksi</a>
+            <button type="button" id="review-show-all-btn" class="btn btn-secondary">Lihat Semua Ulasan Saya</button>
+        </div>
 
         <div class="review-layout">
             <div class="review-main">
-                <div class="transaksi-filter-bar">
+                <div id="review-filter-bar" class="transaksi-filter-bar">
                     <div class="filter-group" role="tablist">
                         <button type="button" class="filter-btn active" data-tab="diterima">Diterima (<span id="count-diterima">0</span>)</button>
                         <button type="button" class="filter-btn" data-tab="diberikan">Diberikan (<span id="count-diberikan">0</span>)</button>
@@ -125,6 +129,13 @@
     let reviewData = { diterima: [], diberikan: [], menunggu: [] };
     let currentTab = 'diterima';
     let selectedRatingFilter = '';
+    let focusedTransactionId = null;
+
+    const pageTitle = document.getElementById('review-page-title');
+    const pageSubtitle = document.getElementById('review-page-subtitle');
+    const focusBar = document.getElementById('review-focus-bar');
+    const showAllBtn = document.getElementById('review-show-all-btn');
+    const filterBar = document.getElementById('review-filter-bar');
 
     const reviewLoading = document.getElementById('review-loading');
     const reviewError = document.getElementById('review-error');
@@ -195,11 +206,11 @@
             : `<p class="review-komentar review-komentar-empty">Tidak ada komentar.</p>`;
     }
 
-    function createReviewCard(item, index) {
+    function createReviewCard(item, index, tabType = currentTab) {
         const card = document.createElement('article');
         card.className = 'transaksi-card';
 
-        if (currentTab === 'menunggu') {
+        if (tabType === 'menunggu') {
             const thumbHtml = item.barang_foto
                 ? `<img src="${escapeHtml(item.barang_foto)}" alt="" class="transaksi-thumb">`
                 : `<div class="transaksi-thumb">No Image</div>`;
@@ -220,7 +231,7 @@
             return card;
         }
 
-        const isDiterima = currentTab === 'diterima';
+        const isDiterima = tabType === 'diterima';
         let actionsHtml = '';
 
         if (!isDiterima) {
@@ -252,6 +263,50 @@
         return card;
     }
 
+    function enterFocusMode(transaksiId) {
+        focusedTransactionId = transaksiId;
+        pageTitle.textContent = 'Ulasan Transaksi';
+        pageSubtitle.textContent = 'Detail ulasan untuk transaksi barang ini.';
+        focusBar.classList.remove('hide');
+        filterBar.classList.add('hide');
+
+        reviewList.innerHTML = '';
+        let foundIndex = reviewData.diberikan.findIndex(item => item.transaksi_id === transaksiId);
+        let foundTab = 'diberikan';
+
+        if (foundIndex === -1) {
+            foundIndex = reviewData.diterima.findIndex(item => item.transaksi_id === transaksiId);
+            foundTab = 'diterima';
+        }
+
+        if (foundIndex === -1) {
+            reviewList.innerHTML = `
+                <div class="state-box">
+                    <p>Ulasan untuk transaksi ini tidak ditemukan atau sudah dihapus.</p>
+                </div>
+            `;
+        } else {
+            const item = reviewData[foundTab][foundIndex];
+            reviewList.appendChild(createReviewCard(item, foundIndex, foundTab));
+        }
+
+        setViewState({ showList: true });
+    }
+
+    function exitFocusMode() {
+        focusedTransactionId = null;
+        pageTitle.textContent = 'Rating & Ulasan';
+        pageSubtitle.textContent = 'Lihat ulasan yang kamu terima, kelola ulasan yang kamu berikan, dan tulis ulasan untuk transaksi yang sudah selesai.';
+        focusBar.classList.add('hide');
+        filterBar.classList.remove('hide');
+
+        const url = new URL(window.location.href);
+        url.searchParams.delete('view_transaksi');
+        window.history.replaceState({}, '', url.pathname + url.search);
+
+        renderList();
+    }
+
     function switchTab(tab) {
         currentTab = tab;
         tabButtons.forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
@@ -273,7 +328,7 @@
             reviewList.innerHTML = `<div class="state-box"><p>${msg}</p></div>`;
         } else {
             items.forEach((item, index) => {
-                reviewList.appendChild(createReviewCard(item, index));
+                reviewList.appendChild(createReviewCard(item, index, currentTab));
             });
         }
         setViewState({ showList: true });
@@ -346,34 +401,23 @@
             };
             renderSummary(result.ringkasan);
             updateCounts();
-            renderList();
 
             const urlParams = new URLSearchParams(window.location.search);
-
+            const viewTargetId = urlParams.get('view_transaksi');
             const createTargetId = urlParams.get('transaksi');
+
+            if (viewTargetId) {
+                enterFocusMode(viewTargetId);
+                return;
+            }
+
+            renderList();
+
             if (createTargetId) {
                 const index = reviewData.menunggu.findIndex(item => item.transaksi_id === createTargetId);
                 if (index !== -1) {
                     switchTab('menunggu');
                     openCreateForm(reviewData.menunggu[index]);
-                }
-            }
-
-            const viewTargetId = urlParams.get('view_transaksi');
-            if (viewTargetId) {
-                let targetTab = 'diberikan';
-                let index = reviewData.diberikan.findIndex(item => item.transaksi_id === viewTargetId);
-                if (index === -1) {
-                    targetTab = 'diterima';
-                    index = reviewData.diterima.findIndex(item => item.transaksi_id === viewTargetId);
-                }
-                if (index !== -1) {
-                    switchTab(targetTab);
-                    const card = reviewList.querySelectorAll('.transaksi-card')[index];
-                    if (card) {
-                        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                        card.style.border = '2px solid #4f46e5';
-                    }
                 }
             }
         } catch (error) {
@@ -385,6 +429,8 @@
     tabButtons.forEach(btn => {
         btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
+
+    showAllBtn.addEventListener('click', exitFocusMode);
 
     ratingSelect.addEventListener('change', () => {
         selectedRatingFilter = ratingSelect.value;
