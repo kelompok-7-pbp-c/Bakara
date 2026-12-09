@@ -50,6 +50,9 @@
         <a href="{% url 'authentication:edit_profile' %}" class="btn btn-primary btn-block">
             {% if profile.is_complete %}Edit Profil{% else %}Lengkapi Profil{% endif %}
         </a>
+        <a href="{% url 'review:show_review' %}" class="btn btn-ghost btn-block" style="margin-top: 8px;">
+            Rating &amp; Ulasan Saya
+        </a>
         <p class="auth-switch"><a href="{% url 'authentication:deactivate' %}">Nonaktifkan akun</a></p>
     </div>
 </div>

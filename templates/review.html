@@ -1,3 +1,4 @@
+
 {% extends 'base.html' %}
 
 {% block title %}Rating &amp; Ulasan - Bakara{% endblock title %}
@@ -14,10 +15,22 @@
         <div class="review-layout">
             <div class="review-main">
                 <div class="transaksi-filter-bar">
-                    <div class="filter-group">
+                    <div class="filter-group" role="tablist">
                         <button type="button" class="filter-btn active" data-tab="diterima">Diterima (<span id="count-diterima">0</span>)</button>
                         <button type="button" class="filter-btn" data-tab="diberikan">Diberikan (<span id="count-diberikan">0</span>)</button>
                         <button type="button" class="filter-btn" data-tab="menunggu">Menunggu (<span id="count-menunggu">0</span>)</button>
+                    </div>
+
+                    <div id="review-rating-filter-wrap" class="transaksi-status-control">
+                        <label for="review-rating-select" class="transaksi-status-label">Rating</label>
+                        <select id="review-rating-select" class="transaksi-status-select" aria-label="Filter bintang ulasan">
+                            <option value="">Semua Bintang</option>
+                            <option value="5">5 Bintang</option>
+                            <option value="4">4 Bintang</option>
+                            <option value="3">3 Bintang</option>
+                            <option value="2">2 Bintang</option>
+                            <option value="1">1 Bintang</option>
+                        </select>
                     </div>
                 </div>
 
@@ -44,40 +57,48 @@
                     </div>
                     <div id="review-bars" class="review-bars"></div>
                 </section>
-
-                <section class="review-panel">
-                    <h2 id="review-form-title" class="review-panel-title">Tulis Ulasan</h2>
-                    <p id="review-form-hint" class="review-form-hint">Pilih transaksi di tab Menunggu untuk menulis ulasan, atau tekan Edit pada ulasan yang sudah kamu berikan.</p>
-
-                    <form id="review-form" method="post" action="" class="hide" novalidate>
-                        {% csrf_token %}
-                        <p id="review-form-target" class="review-form-target"></p>
-                        <p id="review-form-error" class="form-error hide" role="alert"></p>
-
-                        <div class="form-group">
-                            <p class="review-field-label">Rating</p>
-                            <div class="star-input">
-                                {% for n in "54321" %}
-                                <input type="radio" name="rating" id="star-{{ n }}" value="{{ n }}">
-                                <label for="star-{{ n }}" title="{{ n }} bintang">★</label>
-                                {% endfor %}
-                            </div>
-                        </div>
-
-                        <div class="form-group">
-                            <label for="id_komentar">Ulasan</label>
-                            <textarea name="komentar" id="id_komentar" rows="4" maxlength="500" class="form-input" placeholder="Ceritakan pengalamanmu bertransaksi..."></textarea>
-                            <div class="form-help">Opsional, maksimal 500 karakter.</div>
-                        </div>
-
-                        <button type="submit" class="btn btn-primary btn-block">Kirim Ulasan</button>
-                        <button type="button" id="review-form-cancel" class="btn btn-ghost btn-block">Batal</button>
-                    </form>
-                </section>
             </aside>
         </div>
     </div>
 </main>
+
+<!-- Modal Tulis / Edit Ulasan -->
+<div id="review-modal" class="modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="review-form-title">
+    <div class="modal-box">
+        <div class="modal-header">
+            <h2 id="review-form-title">Tulis Ulasan</h2>
+            <button type="button" id="review-modal-close" class="modal-close" aria-label="Tutup">&times;</button>
+        </div>
+
+        <form id="review-form" method="post" action="" novalidate>
+            {% csrf_token %}
+            <p id="review-form-target" class="review-form-target"></p>
+            <p id="review-form-error" class="form-error hide" role="alert"></p>
+
+            <div class="form-group">
+                <p class="review-field-label">Rating</p>
+                <div class="star-input">
+                    {% for n in "54321" %}
+                    <input type="radio" name="rating" id="star-{{ n }}" value="{{ n }}">
+                    <label for="star-{{ n }}" title="{{ n }} bintang">★</label>
+                    {% endfor %}
+                </div>
+                <p id="review-star-label" class="form-help">Pilih bintang 1 sampai 5.</p>
+            </div>
+
+            <div class="form-group">
+                <label for="id_komentar">Ulasan</label>
+                <textarea name="komentar" id="id_komentar" rows="4" maxlength="500" class="form-input" placeholder="Ceritakan pengalamanmu bertransaksi..."></textarea>
+                <div class="form-help">Opsional, maksimal 500 karakter.</div>
+            </div>
+
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Kirim Ulasan</button>
+                <button type="button" id="review-form-cancel" class="btn btn-ghost">Batal</button>
+            </div>
+        </form>
+    </div>
+</div>
 
 <script>
     const REVIEW_API_ENDPOINT = "{% url 'review:get_review_json' %}";
@@ -93,19 +114,32 @@
         menunggu: 'Tidak ada transaksi selesai yang menunggu ulasanmu.',
     };
 
+    const STAR_LABELS = {
+        '1': '1/5 — Sangat Kurang',
+        '2': '2/5 — Kurang',
+        '3': '3/5 — Cukup',
+        '4': '4/5 — Baik',
+        '5': '5/5 — Sangat Baik',
+    };
+
     let reviewData = { diterima: [], diberikan: [], menunggu: [] };
     let currentTab = 'diterima';
+    let selectedRatingFilter = '';
 
     const reviewLoading = document.getElementById('review-loading');
     const reviewError = document.getElementById('review-error');
     const reviewList = document.getElementById('review-list');
-    const tabButtons = document.querySelectorAll('.filter-btn');
+    const tabButtons = document.querySelectorAll('.filter-btn[data-tab]');
+    const ratingFilterWrap = document.getElementById('review-rating-filter-wrap');
+    const ratingSelect = document.getElementById('review-rating-select');
 
+    const reviewModal = document.getElementById('review-modal');
+    const reviewModalClose = document.getElementById('review-modal-close');
     const reviewForm = document.getElementById('review-form');
     const formTitle = document.getElementById('review-form-title');
-    const formHint = document.getElementById('review-form-hint');
     const formTarget = document.getElementById('review-form-target');
     const formError = document.getElementById('review-form-error');
+    const starLabel = document.getElementById('review-star-label');
     const formCancel = document.getElementById('review-form-cancel');
 
     function escapeHtml(value) {
@@ -151,15 +185,7 @@
 
     function updateCounts() {
         Object.keys(reviewData).forEach(tab => {
-            const count = reviewData[tab].length;
-            document.getElementById(`count-${tab}`).textContent = count;
-
-            if (tab === 'diberikan' || tab === 'menunggu') {
-                const tabBtn = document.querySelector(`.filter-btn[data-tab="${tab}"]`);
-                if (tabBtn) {
-                    tabBtn.style.display = count === 0 ? 'none' : 'inline-block';
-                }
-            }
+            document.getElementById(`count-${tab}`).textContent = reviewData[tab].length;
         });
     }
 
@@ -229,15 +255,22 @@
     function switchTab(tab) {
         currentTab = tab;
         tabButtons.forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+        ratingFilterWrap.classList.toggle('hide', tab !== 'diterima');
         renderList();
     }
 
     function renderList() {
-        const items = reviewData[currentTab];
+        let items = reviewData[currentTab];
+        if (currentTab === 'diterima' && selectedRatingFilter) {
+            items = items.filter(r => String(r.rating) === selectedRatingFilter);
+        }
         reviewList.innerHTML = '';
 
         if (items.length === 0) {
-            reviewList.innerHTML = `<div class="state-box"><p>${EMPTY_MESSAGES[currentTab]}</p></div>`;
+            const msg = (currentTab === 'diterima' && selectedRatingFilter)
+                ? `Belum ada ulasan ${selectedRatingFilter} bintang.`
+                : EMPTY_MESSAGES[currentTab];
+            reviewList.innerHTML = `<div class="state-box"><p>${msg}</p></div>`;
         } else {
             items.forEach((item, index) => {
                 reviewList.appendChild(createReviewCard(item, index));
@@ -246,10 +279,8 @@
         setViewState({ showList: true });
     }
 
-    function showForm() {
-        formHint.classList.add('hide');
-        reviewForm.classList.remove('hide');
-        reviewForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    function updateStarLabel(val) {
+        starLabel.textContent = STAR_LABELS[String(val)] || 'Pilih bintang 1 sampai 5.';
     }
 
     function clearFormError() {
@@ -262,17 +293,24 @@
         formError.classList.remove('hide');
     }
 
+    function showForm() {
+        reviewModal.style.display = 'flex';
+        document.body.style.overflow = 'hidden';
+    }
+
     function closeForm() {
         reviewForm.reset();
         clearFormError();
-        reviewForm.classList.add('hide');
-        formHint.classList.remove('hide');
+        updateStarLabel('');
+        reviewModal.style.display = 'none';
+        document.body.style.overflow = '';
         formTitle.textContent = 'Tulis Ulasan';
     }
 
     function openCreateForm(item) {
         reviewForm.reset();
         clearFormError();
+        updateStarLabel('');
         reviewForm.action = CREATE_URL_BASE.replace(NIL_UUID, item.transaksi_id);
         formTitle.textContent = 'Tulis Ulasan';
         formTarget.textContent = `${item.barang_nama} · transaksi dengan ${item.pihak_nama}`;
@@ -287,6 +325,7 @@
         formTarget.textContent = `${item.barang_nama} · untuk ${item.pihak_nama}`;
         const starInput = document.getElementById(`star-${item.rating}`);
         if (starInput) starInput.checked = true;
+        updateStarLabel(item.rating);
         document.getElementById('id_komentar').value = item.komentar || '';
         showForm();
     }
@@ -311,7 +350,6 @@
 
             const urlParams = new URLSearchParams(window.location.search);
 
-            // Cek parameter 'transaksi' untuk langsung membuka form ulasan dari halaman Transaksi
             const createTargetId = urlParams.get('transaksi');
             if (createTargetId) {
                 const index = reviewData.menunggu.findIndex(item => item.transaksi_id === createTargetId);
@@ -321,7 +359,6 @@
                 }
             }
 
-            // Cek parameter 'view_transaksi' untuk pembeli (diberikan) maupun penjual (diterima)
             const viewTargetId = urlParams.get('view_transaksi');
             if (viewTargetId) {
                 let targetTab = 'diberikan';
@@ -349,6 +386,11 @@
         btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
 
+    ratingSelect.addEventListener('change', () => {
+        selectedRatingFilter = ratingSelect.value;
+        renderList();
+    });
+
     reviewList.addEventListener('click', event => {
         const btn = event.target.closest('[data-action]');
         if (!btn) return;
@@ -374,10 +416,20 @@
     });
 
     reviewForm.querySelectorAll('input[name="rating"]').forEach(radio => {
-        radio.addEventListener('change', clearFormError);
+        radio.addEventListener('change', () => {
+            clearFormError();
+            updateStarLabel(radio.value);
+        });
     });
 
     formCancel.addEventListener('click', closeForm);
+    reviewModalClose.addEventListener('click', closeForm);
+    reviewModal.addEventListener('click', event => {
+        if (event.target === reviewModal) closeForm();
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && reviewModal.style.display === 'flex') closeForm();
+    });
 
     loadReviews();
     window.addEventListener('pageshow', event => {
