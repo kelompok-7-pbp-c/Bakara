@@ -1512,21 +1512,6 @@ ol {
     gap:       var(--spacing-sm);
 }
 
-.btn-danger {
-    display:          inline-flex;
-    align-items:      center;
-    gap:              6px;
-    padding:          10px 22px;
-    border-radius:    var(--radius-pill);
-    background-color: transparent;
-    border:           1.5px solid var(--color-error);
-    color:            var(--color-error);
-    font-weight:      600;
-    font-size:        14px;
-    cursor:           pointer;
-    transition:       all var(--transition-fast);
-}
-
 .btn-danger:hover {
     background-color: var(--color-error);
     color:            #FFFFFF;
@@ -1652,7 +1637,7 @@ textarea.form-input {
     display: flex;
     align-items: center;
     justify-content: center;
-    z-index: 1000;
+    z-index: 1100;
     padding: 16px;
     backdrop-filter: blur(3px);
     animation: fadeIn 0.18s ease;
@@ -2754,6 +2739,11 @@ textarea.form-input {
 .notif-page-list {
     display: flex;
     flex-direction: column;
+}
+
+.nav-notif-badge.hide,
+.notif-page-list.hide {
+    display: none;
 }
 
 .notif-row {

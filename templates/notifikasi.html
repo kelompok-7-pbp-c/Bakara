@@ -37,7 +37,7 @@
 
 {% if user.is_authenticated %}
 <script>
-    (async function () {
+    (function () {
         const loadingEl = document.getElementById('notif-page-loading');
         const emptyEl = document.getElementById('notif-page-empty');
         const errorEl = document.getElementById('notif-page-error');
@@ -63,97 +63,113 @@
             listEl.classList.toggle('hide', !list);
         }
 
-        try {
-            const [trxRes, minatRes] = await Promise.all([
-                fetch('/api/v1/transaksi/', { headers: { Accept: 'application/json' } }),
-                fetch('/api/v1/minat/?peran=penjual', { headers: { Accept: 'application/json' } }),
-            ]);
+        async function loadNotifications() {
+            setState({ loading: true });
+            try {
+                const [trxRes, minatRes] = await Promise.all([
+                    fetch('/api/v1/transaksi/', { headers: { Accept: 'application/json' } }),
+                    fetch('/api/v1/minat/?peran=penjual', { headers: { Accept: 'application/json' } }),
+                ]);
 
-            if (!trxRes.ok && !minatRes.ok) throw new Error('API error');
+                if (!trxRes.ok || !minatRes.ok) throw new Error('API error');
 
-            const trxData = trxRes.ok ? await trxRes.json() : { transaksi: [] };
-            const minatData = minatRes.ok ? await minatRes.json() : { minat: [] };
+                const trxData = await trxRes.json();
+                const minatData = await minatRes.json();
 
-            const items = [];
+                const items = [];
 
-            (trxData.transaksi || []).forEach(t => {
-                const timestamp = Date.parse(t.diperbarui_pada || t.dibuat_pada) || 0;
-                if (t.status === 'menunggu') {
-                    items.push({
-                        iconClass: 'notif-icon-amber',
-                        iconSvg: '<circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 15"></polyline>',
-                        title: t.is_penjual
-                            ? 'Pengajuan Transaksi Baru'
-                            : 'Menunggu Konfirmasi Penjual',
-                        subtitle: t.is_penjual
-                            ? `${t.barang_nama} • ${t.partner_name} menunggu persetujuanmu`
-                            : `${t.barang_nama} • Pengajuanmu sedang ditinjau ${t.partner_name}`,
-                        href: TRANSAKSI_URL,
-                        timestamp,
-                    });
-                } else if (t.status === 'disetujui') {
-                    items.push({
-                        iconClass: 'notif-icon-blue',
-                        iconSvg: '<rect x="1" y="3" width="15" height="13"></rect><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"></polygon><circle cx="5.5" cy="18.5" r="2.5"></circle><circle cx="18.5" cy="18.5" r="2.5"></circle>',
-                        title: t.is_penjual
-                            ? 'Transaksi Dalam Proses'
-                            : 'Pengajuan Disetujui Penjual!',
-                        subtitle: t.is_penjual
-                            ? `${t.barang_nama} • Segera atur serah terima dengan ${t.partner_name}`
-                            : `${t.barang_nama} • Hubungi ${t.partner_name} untuk serah terima barang`,
-                        href: TRANSAKSI_URL,
-                        timestamp,
-                    });
-                } else if (t.status === 'selesai' && !t.is_penjual && !t.sudah_diulas) {
-                    items.push({
-                        iconClass: 'notif-icon-amber',
-                        iconSvg: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>',
-                        title: 'Transaksi Selesai — Yuk Beri Ulasan!',
-                        subtitle: `${t.barang_nama} • Bagikan pengalamanmu dengan ${t.partner_name}`,
-                        href: `${REVIEW_URL}?transaksi=${encodeURIComponent(t.id)}`,
-                        timestamp,
-                    });
+                (trxData.transaksi || []).forEach(t => {
+                    const timestamp = Date.parse(t.diperbarui_pada || t.dibuat_pada) || 0;
+                    if (t.status === 'menunggu') {
+                        items.push({
+                            iconClass: 'notif-icon-amber',
+                            iconSvg: '<circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 15"></polyline>',
+                            title: t.is_penjual
+                                ? 'Pengajuan Transaksi Baru'
+                                : 'Menunggu Konfirmasi Penjual',
+                            subtitle: t.is_penjual
+                                ? `${t.barang_nama} • ${t.partner_name} menunggu persetujuanmu`
+                                : `${t.barang_nama} • Pengajuanmu sedang ditinjau ${t.partner_name}`,
+                            href: TRANSAKSI_URL,
+                            timestamp,
+                        });
+                    } else if (t.status === 'disetujui') {
+                        items.push({
+                            iconClass: 'notif-icon-blue',
+                            iconSvg: '<rect x="1" y="3" width="15" height="13"></rect><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"></polygon><circle cx="5.5" cy="18.5" r="2.5"></circle><circle cx="18.5" cy="18.5" r="2.5"></circle>',
+                            title: t.is_penjual
+                                ? 'Transaksi Dalam Proses'
+                                : 'Pengajuan Disetujui Penjual!',
+                            subtitle: t.is_penjual
+                                ? `${t.barang_nama} • Segera atur serah terima dengan ${t.partner_name}`
+                                : `${t.barang_nama} • Hubungi ${t.partner_name} untuk serah terima barang`,
+                            href: TRANSAKSI_URL,
+                            timestamp,
+                        });
+                    } else if (t.status === 'selesai' && !t.is_penjual && !t.sudah_diulas) {
+                        items.push({
+                            iconClass: 'notif-icon-amber',
+                            iconSvg: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>',
+                            title: 'Transaksi Selesai — Yuk Beri Ulasan!',
+                            subtitle: `${t.barang_nama} • Bagikan pengalamanmu dengan ${t.partner_name}`,
+                            href: `${REVIEW_URL}?transaksi=${encodeURIComponent(t.id)}`,
+                            timestamp,
+                        });
+                    }
+                });
+
+                (minatData.minat || []).forEach(m => {
+                    if (
+                        m.barang_status === 'tersedia'
+                        && m.transaksi_status !== 'menunggu'
+                        && m.transaksi_status !== 'disetujui'
+                    ) {
+                        items.push({
+                            iconClass: 'notif-icon-green',
+                            iconSvg: '<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>',
+                            title: `Peminat Barang: ${m.barang_nama}`,
+                            subtitle: `${m.nama_kontak || m.pembeli_username} tertarik pada barangmu`,
+                            href: MINAT_URL,
+                            timestamp: Date.parse(m.dibuat_pada) || 0,
+                        });
+                    }
+                });
+
+                if (typeof window.updateNavNotifBadge === 'function') {
+                    window.updateNavNotifBadge(items.length);
                 }
-            });
 
-            (minatData.minat || []).forEach(m => {
-                if (m.barang_status === 'tersedia' && !m.transaksi_status) {
-                    items.push({
-                        iconClass: 'notif-icon-green',
-                        iconSvg: '<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>',
-                        title: `Peminat Barang: ${m.barang_nama}`,
-                        subtitle: `${m.nama_kontak || m.pembeli_username} tertarik pada barangmu`,
-                        href: MINAT_URL,
-                        timestamp: Date.parse(m.dibuat_pada) || 0,
-                    });
+                if (items.length === 0) {
+                    setState({ empty: true });
+                    return;
                 }
-            });
+                items.sort((a, b) => b.timestamp - a.timestamp);
 
-            if (items.length === 0) {
-                setState({ empty: true });
-                return;
+                listEl.innerHTML = items.map(item => `
+                    <a href="${item.href}" class="notif-row">
+                        <div class="notif-row-icon ${item.iconClass}" aria-hidden="true">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                ${item.iconSvg}
+                            </svg>
+                        </div>
+                        <div class="notif-row-body">
+                            <div class="notif-row-title">${esc(item.title)}</div>
+                            <p class="notif-row-sub">${esc(item.subtitle)}</p>
+                        </div>
+                        <span class="notif-row-arrow" aria-hidden="true">›</span>
+                    </a>
+                `).join('');
+
+                setState({ list: true });
+            } catch (_) {
+                setState({ error: true });
             }
-            items.sort((a, b) => b.timestamp - a.timestamp);
-
-            listEl.innerHTML = items.map(item => `
-                <a href="${item.href}" class="notif-row">
-                    <div class="notif-row-icon ${item.iconClass}" aria-hidden="true">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            ${item.iconSvg}
-                        </svg>
-                    </div>
-                    <div class="notif-row-body">
-                        <div class="notif-row-title">${esc(item.title)}</div>
-                        <p class="notif-row-sub">${esc(item.subtitle)}</p>
-                    </div>
-                    <span class="notif-row-arrow" aria-hidden="true">›</span>
-                </a>
-            `).join('');
-
-            setState({ list: true });
-        } catch (_) {
-            setState({ error: true });
         }
+
+        loadNotifications();
+        window.addEventListener('pageshow', event => {
+            if (event.persisted) loadNotifications();
+        });
     })();
 </script>
 {% endif %}

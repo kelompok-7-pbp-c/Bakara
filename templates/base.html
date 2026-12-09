@@ -114,34 +114,53 @@
 
     {% if user.is_authenticated %}
     <script>
-        (async function () {
+        window.updateNavNotifBadge = function (total) {
             const badge = document.getElementById('nav-notif-badge');
             if (!badge) return;
-            try {
-                const [trxRes, minatRes] = await Promise.all([
-                    fetch('/api/v1/transaksi/', { headers: { Accept: 'application/json' } }),
-                    fetch('/api/v1/minat/?peran=penjual', { headers: { Accept: 'application/json' } }),
-                ]);
-                const trxData = trxRes.ok ? await trxRes.json() : { transaksi: [] };
-                const minatData = minatRes.ok ? await minatRes.json() : { minat: [] };
+            if (total > 0) {
+                badge.textContent = total > 9 ? '9+' : String(total);
+                badge.classList.remove('hide');
+            } else {
+                badge.classList.add('hide');
+            }
+        };
 
-                const activeTrx = (trxData.transaksi || []).filter(
-                    t => t.status === 'menunggu'
-                        || t.status === 'disetujui'
-                        || (t.status === 'selesai' && !t.is_penjual && !t.sudah_diulas)
-                ).length;
-                const activeMinat = (minatData.minat || []).filter(
-                    m => m.barang_status === 'tersedia' && !m.transaksi_status
-                ).length;
+        (function () {
+            const badge = document.getElementById('nav-notif-badge');
+            if (!badge) return;
 
-                const total = activeTrx + activeMinat;
-                if (total > 0) {
-                    badge.textContent = total > 9 ? '9+' : String(total);
-                    badge.classList.remove('hide');
-                } else {
-                    badge.classList.add('hide');
-                }
-            } catch (_) {}
+            async function refreshNotifBadge() {
+                // Halaman /notifikasi/ sudah memanggil kedua endpoint ini dan akan menyinkronkan badge.
+                if (document.getElementById('notif-page-list')) return;
+                try {
+                    const [trxRes, minatRes] = await Promise.all([
+                        fetch('/api/v1/transaksi/', { headers: { Accept: 'application/json' } }),
+                        fetch('/api/v1/minat/?peran=penjual', { headers: { Accept: 'application/json' } }),
+                    ]);
+                    if (!trxRes.ok || !minatRes.ok) return;
+
+                    const trxData = await trxRes.json();
+                    const minatData = await minatRes.json();
+
+                    const activeTrx = (trxData.transaksi || []).filter(
+                        t => t.status === 'menunggu'
+                            || t.status === 'disetujui'
+                            || (t.status === 'selesai' && !t.is_penjual && !t.sudah_diulas)
+                    ).length;
+                    const activeMinat = (minatData.minat || []).filter(
+                        m => m.barang_status === 'tersedia'
+                            && m.transaksi_status !== 'menunggu'
+                            && m.transaksi_status !== 'disetujui'
+                    ).length;
+
+                    window.updateNavNotifBadge(activeTrx + activeMinat);
+                } catch (_) {}
+            }
+
+            refreshNotifBadge();
+            window.addEventListener('pageshow', event => {
+                if (event.persisted) refreshNotifBadge();
+            });
         })();
     </script>
     {% endif %}
