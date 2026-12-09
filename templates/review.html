@@ -11,12 +11,12 @@
             <p id="review-page-subtitle" class="transaksi-subtitle">Lihat ulasan yang kamu terima, kelola ulasan yang kamu berikan, dan tulis ulasan untuk transaksi yang sudah selesai.</p>
         </header>
 
-        <div id="review-focus-bar" class="transaksi-actions hide" style="margin-bottom: 1rem;">
+        <div id="review-focus-bar" class="transaksi-actions hide" style="display: none; margin-bottom: 1rem;">
             <a href="{% url 'transaksi:show_transaction' %}" class="btn btn-ghost">&larr; Kembali ke Transaksi</a>
             <button type="button" id="review-show-all-btn" class="btn btn-secondary">Lihat Semua Ulasan Saya</button>
         </div>
 
-        <div class="review-layout">
+        <div id="review-layout" class="review-layout">
             <div class="review-main">
                 <div id="review-filter-bar" class="transaksi-filter-bar">
                     <div class="filter-group" role="tablist">
@@ -49,7 +49,7 @@
                 <div id="review-list" class="review-list hide"></div>
             </div>
 
-            <aside class="review-sidebar">
+            <aside id="review-sidebar" class="review-sidebar">
                 <section class="review-panel">
                     <h2 class="review-panel-title">Ringkasan Rating</h2>
                     <div class="review-score">
@@ -136,6 +136,8 @@
     const focusBar = document.getElementById('review-focus-bar');
     const showAllBtn = document.getElementById('review-show-all-btn');
     const filterBar = document.getElementById('review-filter-bar');
+    const reviewLayout = document.getElementById('review-layout');
+    const reviewSidebar = document.getElementById('review-sidebar');
 
     const reviewLoading = document.getElementById('review-loading');
     const reviewError = document.getElementById('review-error');
@@ -268,7 +270,12 @@
         pageTitle.textContent = 'Ulasan Transaksi';
         pageSubtitle.textContent = 'Detail ulasan untuk transaksi barang ini.';
         focusBar.classList.remove('hide');
+        focusBar.style.display = 'flex';
         filterBar.classList.add('hide');
+        filterBar.style.display = 'none';
+        reviewSidebar.classList.add('hide');
+        reviewSidebar.style.display = 'none';
+        reviewLayout.style.gridTemplateColumns = '1fr';
 
         reviewList.innerHTML = '';
         let foundIndex = reviewData.diberikan.findIndex(item => item.transaksi_id === transaksiId);
@@ -298,7 +305,12 @@
         pageTitle.textContent = 'Rating & Ulasan';
         pageSubtitle.textContent = 'Lihat ulasan yang kamu terima, kelola ulasan yang kamu berikan, dan tulis ulasan untuk transaksi yang sudah selesai.';
         focusBar.classList.add('hide');
+        focusBar.style.display = 'none';
         filterBar.classList.remove('hide');
+        filterBar.style.display = '';
+        reviewSidebar.classList.remove('hide');
+        reviewSidebar.style.display = '';
+        reviewLayout.style.gridTemplateColumns = '';
 
         const url = new URL(window.location.href);
         url.searchParams.delete('view_transaksi');
